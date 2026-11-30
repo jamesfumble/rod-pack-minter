@@ -5,6 +5,7 @@
 //   node scripts/devnet.mjs keys | fund | booty | lust | collection | deploy <program-keypair-path> | upgrade | init | migrate
 //                           expansion | tree [admin|funder] | unpause | buy [booty|lust] | buy-only [booty|lust] | open <order-hex> | seal <order-hex>
 //                           refund <order-hex> | admin-mint <cardId> <count> [recipient] | status
+//                           add-expansion <key> <name> <card list> [--dry-run] | verify-expansion <key> <card list> | pause-expansion <key> [true|false]
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
@@ -26,7 +27,7 @@ const RPC = process.env.DEVNET_RPC_URL || 'https://api.devnet.solana.com';
 const KEYS = join(homedir(), '.config', 'rod-pack-minter', 'devnet');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const STATE = join(ROOT, 'deployments', NETWORK + '.json');
-const CARD_LIST = process.env.CARD_LIST || 'C:/Projects/first-crush-nft-collection/CardListStructureInfo.json';
+const CARD_LIST = process.env.CARD_LIST || 'C:/Projects/rod-expansions/First Crush/CardListStructureInfo.json';
 const SOLANA = process.env.SOLANA_BIN || join(homedir(), '.local', 'share', 'solana', 'install', 'active_release', 'bin', process.platform === 'win32' ? 'solana.exe' : 'solana');
 const BOOTY = 1_000_000_000n; // 9 decimals
 const LUST = 1_000_000_000n; // 9 decimals
@@ -68,6 +69,29 @@ async function currencyAccounts(cur, cfg) {
         return { mint: key(8), vault: key(40), player: new PublicKey(s.playerLust), lustConfig: c.lustConfigPda(), payout: [key(72), key(104), key(136), key(168)] };
     }
     return { mint: cfg.bootyMint, vault: cfg.vault, player: new PublicKey(s.playerBooty), lustConfig: NONE, payout: [cfg.bootyDestination] };
+}
+
+const CARD_URI_PREFIX = 'https://f005.backblazeb2.com/file/cryptoidolz/cards/metadata/';
+/** Card list -> upsert_cards entries in list order (card id = position). Checks rarity, name (<= 32 bytes, unique per
+ *  rarity), URI (shared prefix, suffix <= 72 bytes, unique) and that every card belongs to the expansion. */
+function cardsFromList(path, expansionName) {
+    const list = JSON.parse(readFileSync(path, 'utf8'));
+    const RARITY = { Common: 0, Rare: 1, Epic: 2 };
+    const seen = new Set(), problems = [];
+    const cards = list.map((e, i) => {
+        const card = e.Card ?? {}; const at = `entry ${i} (#${card.Counter} ${card.Name})`;
+        if (!(card.Rarity in RARITY)) problems.push(`${at}: rarity ${card.Rarity}`);
+        if (!card.Name || Buffer.byteLength(card.Name) > 32 || card.Name !== card.Name.trim()) problems.push(`${at}: name`);
+        if (expansionName && card.Collection !== expansionName) problems.push(`${at}: collection ${card.Collection}`);
+        const uri = String(e.JsonURL ?? '');
+        const suffix = uri.slice(CARD_URI_PREFIX.length);
+        if (!uri.startsWith(CARD_URI_PREFIX) || !suffix || Buffer.byteLength(suffix) > 72) problems.push(`${at}: URI ${uri}`);
+        for (const k of ['uri:' + suffix, `name:${card.Name}|${card.Rarity}`]) { if (seen.has(k)) problems.push(`${at}: duplicate ${k}`); seen.add(k); }
+        return { rarity: RARITY[card.Rarity], name: card.Name, uri_suffix: suffix };
+    });
+    if (!cards.length || cards.length > 400) problems.push(`${cards.length} cards (1-400 allowed)`);
+    if (problems.length) throw new Error('card list problems:\n' + problems.join('\n'));
+    return cards;
 }
 
 const commands = {
@@ -301,7 +325,82 @@ const commands = {
             const i = c.ix('set_expansion_paused', { expansion_id: id, paused: false }, { admin: k.admin.publicKey, config: c.configPda(), expansion: c.expansionPda(id) });
             console.log('unpause expansion', explorer(await send([i], k.admin)));
         }
-        save({ legacyExpansions: id === 1 ? undefined : [1], expansions: { first_crush: { id, expansion: c.expansionPda(id).toBase58(), cardTable: c.cardsPda(id).toBase58() } } });
+        save({ legacyExpansions: id === 1 ? undefined : [1], expansions: { ...state().expansions, first_crush: { id, expansion: c.expansionPda(id).toBase58(), cardTable: c.cardsPda(id).toBase58() } } });
+    },
+
+    // A further expansion from its card list (same format as First Crush's CardListStructureInfo.json), added PAUSED
+    // and left paused: unpause it with `pause-expansion <key> false` only on James's go. Re-running continues an
+    // interrupted run (the expansion is found again by its name) and appends only the cards still missing.
+    //   node scripts/devnet.mjs add-expansion angels_demons "Angels & Demons" "<card list path>" [--dry-run]
+    async 'add-expansion'(stateKey, name, cardListPath, flag) {
+        if (!stateKey || !name || !cardListPath) throw new Error('usage: add-expansion <stateKey> <name> <card list path> [--dry-run]');
+        const dry = flag === '--dry-run';
+        const k = K(); const s = state();
+        const cards = cardsFromList(cardListPath, name);
+        const params = { name, collection_mint: s.collectionMint, creator: ROYALTY_CREATOR, royalty_bps: 690, symbol: '', uri_prefix: CARD_URI_PREFIX,
+            pack_size: 6, weights_regular: [70, 25, 5, 0], weights_guaranteed: [0, 25, 5, 0], sale_start: 0, sale_end: 0 };
+        const counts = [0, 1, 2].map((r) => cards.filter((x) => x.rarity === r).length);
+        console.log(`${name}: ${cards.length} cards (Common ${counts[0]}, Rare ${counts[1]}, Epic ${counts[2]}), all checked`);
+        const cfg = c.decodeConfig((await conn.getAccountInfo(c.configPda())).data);
+        // An earlier run may have created it before saving the state: look it up by name.
+        let id = s.expansions?.[stateKey]?.id;
+        for (let i = 1; !id && i < cfg.nextExpansionId; i++) {
+            const info = await conn.getAccountInfo(c.expansionPda(i));
+            if (info && info.data.length === c.EXPANSION_LEN && c.decodeExpansion(info.data).name === name) id = i;
+        }
+        if (!id) {
+            id = cfg.nextExpansionId;
+            const i = c.ix('add_expansion', { params, price_booty: FC_PRICE.booty, price_lust: FC_PRICE.lust }, { admin: k.admin.publicKey, config: c.configPda(), expansion: c.expansionPda(id), card_table: c.cardsPda(id), system_program: SystemProgram.programId });
+            if (dry) {
+                const tx = new Transaction().add(i); tx.feePayer = k.admin.publicKey;
+                const sim = await conn.simulateTransaction(tx, [k.admin]);
+                console.log(`dry run: add_expansion as id ${id}:`, sim.value.err ? JSON.stringify(sim.value.err) : 'ok', (sim.value.logs || []).filter((l) => /Error|failed/i.test(l)).join('\n'));
+                return;
+            }
+            console.log(`add_expansion ${id} (paused)`, explorer(await send([i], k.admin)));
+        } else if (dry) return console.log(`dry run: ${name} already exists as expansion ${id}`);
+        save({ expansions: { ...state().expansions, [stateKey]: { id, expansion: c.expansionPda(id).toBase58(), cardTable: c.cardsPda(id).toBase58() } } });
+        const table = c.decodeCardTable((await conn.getAccountInfo(c.cardsPda(id))).data);
+        for (let i = 0; i < table.count; i++) {
+            const a = table.cards[i], b = cards[i];
+            if (!b || a.name !== b.name || a.uriSuffix !== b.uri_suffix || a.rarity !== b.rarity) throw new Error(`card ${i} on chain differs from the list; stopping (cards cannot be re-rarified or removed)`);
+        }
+        for (let start = table.count; start < cards.length; start += 8) {
+            const chunk = cards.slice(start, start + 8);
+            const i = c.ix('upsert_cards', { expansion_id: id, start_index: start, cards: chunk }, { admin: k.admin.publicKey, config: c.configPda(), expansion: c.expansionPda(id), card_table: c.cardsPda(id), system_program: SystemProgram.programId });
+            console.log(`upsert_cards ${start}-${start + chunk.length - 1}`, explorer(await send([i], k.admin)));
+            await new Promise((r) => setTimeout(r, 2500)); // the public devnet RPC rate-limits (429)
+        }
+        await commands['verify-expansion'](stateKey, cardListPath);
+    },
+
+    // Reads an expansion and its card table back and compares them with the card list and the expected settings.
+    async 'verify-expansion'(stateKey, cardListPath) {
+        const s = state(); const id = s.expansions?.[stateKey]?.id;
+        if (!id) throw new Error(`no expansion ${stateKey} in ${STATE}`);
+        const e = c.decodeExpansion((await conn.getAccountInfo(c.expansionPda(id))).data);
+        const cards = cardsFromList(cardListPath, e.name);
+        const t = c.decodeCardTable((await conn.getAccountInfo(c.cardsPda(id))).data);
+        const diffs = [];
+        const want = { id, collectionMint: s.collectionMint, creator: ROYALTY_CREATOR, royaltyBps: 690, symbol: '', uriPrefix: CARD_URI_PREFIX, packSize: 6,
+            weightsRegular: '70,25,5,0', weightsGuaranteed: '0,25,5,0', priceBooty: FC_PRICE.booty, priceLust: FC_PRICE.lust, discountPercent: 0, saleStart: 0, saleEnd: 0 };
+        const got = { id: e.id, collectionMint: e.collectionMint.toBase58(), creator: e.creator.toBase58(), royaltyBps: e.royaltyBps, symbol: e.symbol, uriPrefix: e.uriPrefix, packSize: e.packSize,
+            weightsRegular: e.weightsRegular.join(','), weightsGuaranteed: e.weightsGuaranteed.join(','), priceBooty: e.priceBooty, priceLust: e.priceLust, discountPercent: e.discountPercent,
+            saleStart: e.saleStart, saleEnd: e.saleEnd };
+        for (const f of Object.keys(want)) if (String(want[f]) !== String(got[f])) diffs.push(`${f}: ${got[f]} (expected ${want[f]})`);
+        if (t.expansionId !== id) diffs.push(`card table expansion id ${t.expansionId}`);
+        if (t.count !== cards.length || t.cards.length !== cards.length) diffs.push(`card count ${t.count} (expected ${cards.length})`);
+        cards.forEach((x, i) => { const y = t.cards[i]; if (!y || y.name !== x.name || y.uriSuffix !== x.uri_suffix || y.rarity !== x.rarity) diffs.push(`card ${i}: ${JSON.stringify(y)} (expected ${JSON.stringify(x)})`); });
+        console.log(`expansion ${id} "${e.name}": paused ${e.paused}, ${t.count} cards, packs sold ${e.packsSold}, cards minted ${e.cardsMinted}`);
+        console.log(diffs.length ? `MISMATCHES (${diffs.length}):\n` + diffs.slice(0, 40).join('\n') : 'matches the card list and the expected settings');
+        if (diffs.length) process.exitCode = 1;
+    },
+
+    async 'pause-expansion'(stateKey, paused = 'true') {
+        const k = K(); const id = state().expansions?.[stateKey]?.id;
+        if (!id) throw new Error(`no expansion ${stateKey}`);
+        const i = c.ix('set_expansion_paused', { expansion_id: id, paused: paused !== 'false' }, { admin: k.admin.publicKey, config: c.configPda(), expansion: c.expansionPda(id) });
+        console.log(`set_expansion_paused ${id} ${paused !== 'false'}`, explorer(await send([i], k.admin)));
     },
 
     async tree(who = 'funder') {

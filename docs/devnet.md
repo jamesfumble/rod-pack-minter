@@ -16,6 +16,8 @@ not `CiAdmm...`.
 | Test $BOOTY mint (9 decimals, mint authority = devnet admin) | `DoLiFRNVuuGvKnAAU8WvRy2KZ1FKDCmjSyGdJw7yEBdA` |
 | $BOOTY destination (stands in for the shop wallet) | `4YQFFaPwniikK9ZBm3ERuJxmi7QTqocaSb3tPBUdJtak` |
 | First Crush expansion 1 / card table (66 cards, checked against the card list) | `FK9BfPbyzo5NzYZQ7qpqJ6j7zxBtayKyXyk7myFuZcSd` / `FjHZwedvmt79J2jeZ7Kc1LeXWRpQH2BP5o1Yhq81YGK4` |
+| First Crush **expansion 4** / card table (current; 66 cards) | `D132m1ioeRuRJd2Sti48wGAFuxjdpZyd7d4X6LessuRT` / `G3rCPm2HCrXx53Ewi7ibax85cJhQqXZFMtgnRQdQL2Fj` |
+| Angels & Demons **expansion 5** / card table (338 cards, **paused**) | `Fm7oLKoUMrwpGgKhxrt3JxSDvnZYfnDvKSkacQqmAbNa` / `9PCTyCrvRF3XH2Fae8nfz7Sjs8bupc3PDC3KBrUmsbJ` |
 | Active tree (14/64/8, 16,384 leaves) | `C3XUSVPDEZTu3fXzTBBvw6TGno4DJdjsWXxMEzkTMHeH` |
 | Standby tree (made by the tree funder) | `5Up12nzgJCsCkZAUAyESPvZB1wWGu1gjnDDdnY4Bi6sj` |
 | Lookup table for `buy_pack` | `A44typVio7FWNQ8UuQnrW3ApzpUAnJKtDPLXdakULx9C` |
@@ -73,6 +75,25 @@ collection owner `4jBVfRCTLvRL2NaMy4vf5XFyT21H9ryDBFbeeyBp5zFg`, player `9fUJVnU
   (1,711,960). It passed on devnet. `buy` / `lust` / `booty` in this script now need tokens in the new mints, which the
   devnet admin cannot mint.
 
+## Angels & Demons is expansion 5 (2026-11-30)
+
+- Added as data only: no program change or redeploy. `node scripts/devnet.mjs add-expansion angels_demons "Angels & Demons" "C:\Projects\rod-expansions\Angels & Demons\CardListStructureInfo.json"`.
+- Same settings as First Crush (James, 2026-11-30): the test collection `GTieLvbN...`, creator `GSqg...`, 690 bps,
+  symbol "", URI prefix `https://f005.backblazeb2.com/file/cryptoidolz/cards/metadata/`, 6 cards at 70/25/5 with the
+  conditional guarantee (0/25/5 for the last card only when cards 1-5 are all Common), list prices 150 $BOOTY /
+  1,000 $LUST (the admin site's catalog sync overrides these).
+- 338 cards in list order (card id = position 0-337): 120 Common, 112 Rare, 106 Epic; 10 Location, 40 Item, 288 Idol
+  (96 idols in all three rarities). The list's counters skip #51-58 (cut on purpose, James); on chain the ids are
+  contiguous, so card id = position, not counter (card id 50 is counter #59 Reyna Common).
+- Before sending: every card's metadata JSON (338) and art (338) was fetched from Backblaze; name, image, collection,
+  card type and rarity all match the list. Three names use a curly apostrophe (’), as in their metadata.
+- After: `node scripts/devnet.mjs verify-expansion angels_demons "<card list>"` read the expansion and card table back:
+  everything matches. **The expansion stays paused** until James says otherwise
+  (`node scripts/devnet.mjs pause-expansion angels_demons false`).
+- The public devnet RPC answers 429 to fast `upsert_cards` runs; the command waits 2.5 s between chunks and resumes
+  where it stopped when rerun. Surfpool was not on this machine's PATH, so this was checked with a simulated
+  `add_expansion` (`--dry-run`) instead of a Surfpool rehearsal.
+
 ## How it was set up (repeatable)
 
 Rehearse on Surfpool first (`surfpool start --network devnet --no-deploy -p 18899`, then the same commands with
@@ -86,6 +107,9 @@ node scripts/devnet.mjs fund                  # spreads SOL to the other test ke
 node scripts/devnet.mjs collection            # test collection + collection authority record
 node scripts/devnet.mjs init                  # config (paused), approver, funder, tree size 14/64/8
 node scripts/devnet.mjs expansion             # First Crush + 66 cards from CardListStructureInfo.json, unpaused
+node scripts/devnet.mjs add-expansion <key> "<name>" "<card list>" [--dry-run]   # a further expansion, left paused
+node scripts/devnet.mjs verify-expansion <key> "<card list>"                     # read back and compare
+node scripts/devnet.mjs pause-expansion <key> [true|false]
 node scripts/devnet.mjs tree admin            # active tree
 node scripts/devnet.mjs tree funder           # standby tree
 node scripts/devnet.mjs unpause

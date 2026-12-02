@@ -94,6 +94,22 @@ collection owner `4jBVfRCTLvRL2NaMy4vf5XFyT21H9ryDBFbeeyBp5zFg`, player `9fUJVnU
   where it stopped when rerun. Surfpool was not on this machine's PATH, so this was checked with a simulated
   `add_expansion` (`--dry-run`) instead of a Surfpool rehearsal.
 
+## Gifts (branch `feat/gifts`, 2026-12-02)
+
+Design: the side-session note `gift-system-design.md` (James's decisions, 2026-12-02). New: `set_gift_authority`,
+`claim_gift_cards`, `claim_gift_pack`. `open_pack` and `refund_pack` now close the PendingPack in the handler (to the
+gift authority for gift packs). The account lists of existing instructions are unchanged, so the running backend keeps
+working: paid packs open exactly as before.
+
+Layout: Config takes `gift_authority` + `gifts_claimed` from its spare bytes, PendingPack takes `gift` (1 byte). Both
+read as zero on existing accounts (gifts off, not a gift), so no migration is needed and pending packs survive the
+upgrade.
+
+Devnet: built and upgraded from `feat/gifts` (see `upgradedAt` in deployments/devnet.json). Gifts stay off until the
+gift authority is set. Setting it (and switching gifts off) belongs in the admin site, as a backend-built admin
+transaction like `set_paused`; `node scripts/devnet.mjs gift-authority <address>|off` remains only for Surfpool
+rehearsals. The gift authority is a new hot key of the backend (not the approver), funded with ~0.1 devnet SOL.
+
 ## How it was set up (repeatable)
 
 Rehearse on Surfpool first (`surfpool start --network devnet --no-deploy -p 18899`, then the same commands with

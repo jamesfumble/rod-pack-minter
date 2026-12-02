@@ -1,0 +1,218 @@
+//! Gifts: cards or packs the game gives a player for free (pre-orders, promotions, later the Backstage Pass).
+//!
+//! The gift itself lives in the game backend. When the player claims it, the backend builds one of these transactions,
+//! the player signs it (they accept the gift and prove they own the wallet) and the config's gift authority co-signs
+//! and pays for it. The backend co-signs one transaction per gift, the same rule as the approver's `buy_pack`
+//! (docs/security.md); `gift_id` ties the mint to the backend's gift for delivery. `expires_at` (0 = never) is checked
+//! here too, so a co-signed claim cannot land after the gift expired. Both are refused while the program or the
+//! expansion is paused (the backend then leaves the gift unclaimed); the sale period does not apply.
+
+use anchor_lang::prelude::*;
+use anchor_lang::system_program::{transfer, Transfer};
+
+use crate::instructions::buy_pack::free_leaves;
+use crate::instructions::mint::*;
+use crate::{
+    constants::*,
+    draw::effective_weights,
+    error::ErrorCode,
+    state::{rarity_counts, CardTable, Config, Expansion, GiftCardsClaimed, GiftPackClaimed, PendingPack},
+};
+
+fn check_gift(config: &Config, expansion: &Expansion, gift_authority: &Pubkey, expires_at: i64, now: i64) -> Result<()> {
+    require!(config.gift_authority != Pubkey::default(), ErrorCode::WrongGiftAuthority);
+    require_keys_eq!(*gift_authority, config.gift_authority, ErrorCode::WrongGiftAuthority);
+    require!(!config.paused, ErrorCode::ProgramPaused);
+    require!(!expansion.paused, ErrorCode::ExpansionPaused);
+    require!(expires_at == 0 || now <= expires_at, ErrorCode::GiftExpired);
+    Ok(())
+}
+
+/// Chosen cards (1-MAX_GIFT_CARDS, repeats allowed), minted straight to the player.
+#[event_cpi]
+#[derive(Accounts)]
+#[instruction(expansion_id: u16)]
+pub struct ClaimGiftCards<'info> {
+    /// Receives the cards. Signs to accept the gift; pays nothing.
+    pub player: Signer<'info>,
+    /// The backend's gift authority: co-signs and is the Bubblegum payer (normally the fee payer too).
+    #[account(mut)]
+    pub gift_authority: Signer<'info>,
+    #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [EXPANSION_SEED, expansion_id.to_le_bytes().as_ref()], bump = expansion.bump)]
+    pub expansion: Box<Account<'info, Expansion>>,
+    #[account(seeds = [CARDS_SEED, expansion_id.to_le_bytes().as_ref()], bump = card_table.bump)]
+    pub card_table: Box<Account<'info, CardTable>>,
+    pub mint: MintAccounts<'info>,
+}
+
+pub fn handle_claim_gift_cards(ctx: Context<ClaimGiftCards>, expansion_id: u16, gift_id: [u8; 16], card_ids: Vec<u16>, expires_at: i64) -> Result<()> {
+    let config = &ctx.accounts.config;
+    let expansion = &ctx.accounts.expansion;
+    check_gift(config, expansion, &ctx.accounts.gift_authority.key(), expires_at, Clock::get()?.unix_timestamp)?;
+    require!(!card_ids.is_empty() && card_ids.len() <= MAX_GIFT_CARDS, ErrorCode::BadGiftSize);
+    let count = ctx.accounts.card_table.count;
+    require!(card_ids.iter().all(|id| *id < count), ErrorCode::BadCardId);
+
+    // Like admin mints, gifts may not use leaves promised to pending packs.
+    let n = card_ids.len() as u64;
+    let needed = config.reserved_leaves.checked_add(n).ok_or(ErrorCode::Overflow)?;
+    let view = ctx.accounts.mint.prepare(config, expansion, needed)?;
+    let player = ctx.accounts.player.to_account_info();
+    let payer = ctx.accounts.gift_authority.to_account_info();
+    ctx.accounts.mint.mint_cards(config, expansion, &ctx.accounts.card_table, &player, &payer, &card_ids)?;
+
+    let tree = config.active_tree;
+    let config = &mut ctx.accounts.config;
+    config.cards_minted = config.cards_minted.checked_add(n).ok_or(ErrorCode::Overflow)?;
+    config.gifts_claimed = config.gifts_claimed.checked_add(1).ok_or(ErrorCode::Overflow)?;
+    let expansion = &mut ctx.accounts.expansion;
+    expansion.cards_minted = expansion.cards_minted.checked_add(n).ok_or(ErrorCode::Overflow)?;
+
+    emit_cpi!(GiftCardsClaimed {
+        gift_id,
+        expansion_id,
+        player: ctx.accounts.player.key(),
+        tree,
+        first_leaf_index: view.num_minted,
+        card_ids,
+    });
+    Ok(())
+}
+
+/// A free pack, or N random cards (a pack of N without the guarantee). Creates a PendingPack exactly like `buy_pack`
+/// (order_id = gift_id, price 0), so the cards come from the claim slot's hash and `open_pack` mints them: nobody can
+/// see or choose them before the claim lands. The gift authority pays the rent and the open/retry deposit; they go back
+/// to it when the pack is opened (pass it as the remaining account of `open_pack`).
+#[event_cpi]
+#[derive(Accounts)]
+#[instruction(expansion_id: u16, gift_id: [u8; 16])]
+pub struct ClaimGiftPack<'info> {
+    /// Receives the cards when the pack is opened. Signs to accept the gift; pays nothing.
+    pub player: Signer<'info>,
+    /// The backend's gift authority: co-signs and pays the rent and deposit (normally the fee payer too).
+    #[account(mut)]
+    pub gift_authority: Signer<'info>,
+    #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(seeds = [EXPANSION_SEED, expansion_id.to_le_bytes().as_ref()], bump = expansion.bump)]
+    pub expansion: Box<Account<'info, Expansion>>,
+    #[account(seeds = [CARDS_SEED, expansion_id.to_le_bytes().as_ref()], bump = card_table.bump)]
+    pub card_table: Box<Account<'info, CardTable>>,
+    #[account(
+        init, payer = gift_authority, space = 8 + PendingPack::INIT_SPACE,
+        seeds = [PACK_SEED, player.key().as_ref(), gift_id.as_ref()], bump
+    )]
+    pub pending_pack: Box<Account<'info, PendingPack>>,
+    /// CHECK: Bubblegum tree config of the active tree (checked in `free_leaves`).
+    pub active_tree_config: UncheckedAccount<'info>,
+    /// CHECK: tree config of the standby tree, or the active tree config again when there is no standby tree.
+    pub standby_tree_config: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+/// `pack_size`: 0 = the expansion's pack size, else 1..=MAX_PACK_SIZE. `guarantee`: false draws every card with the
+/// regular weights (N random cards); true keeps the expansion's last-card guarantee.
+pub fn handle_claim_gift_pack(
+    ctx: Context<ClaimGiftPack>,
+    expansion_id: u16,
+    gift_id: [u8; 16],
+    pack_size: u8,
+    guarantee: bool,
+    expires_at: i64,
+) -> Result<()> {
+    let clock = Clock::get()?;
+    let config = &ctx.accounts.config;
+    let expansion = &ctx.accounts.expansion;
+    check_gift(config, expansion, &ctx.accounts.gift_authority.key(), expires_at, clock.unix_timestamp)?;
+    require!(ctx.accounts.card_table.count > 0, ErrorCode::NoCards);
+    let pack_size = if pack_size == 0 { expansion.pack_size } else { pack_size };
+    require!(pack_size >= 1 && pack_size <= MAX_PACK_SIZE, ErrorCode::BadGiftSize);
+
+    // Same checks as a purchase: the pack must be mintable when it is opened.
+    let reserved = config.reserved_leaves.checked_add(pack_size as u64).ok_or(ErrorCode::Overflow)?;
+    let free = free_leaves(config, &ctx.accounts.active_tree_config.to_account_info(), &ctx.accounts.standby_tree_config.to_account_info())?;
+    require!(free >= reserved, ErrorCode::TreeFull);
+    let counts = {
+        let info = ctx.accounts.card_table.to_account_info();
+        let data = info.try_borrow_data()?;
+        rarity_counts(&data, ctx.accounts.card_table.count)
+    };
+    require!(effective_weights(&expansion.weights_regular, &counts).iter().sum::<u64>() > 0, ErrorCode::BadWeights);
+    let weights_regular = expansion.weights_regular;
+    // Without the guarantee the last slot uses the regular weights like every other slot.
+    let weights_guaranteed = if guarantee { expansion.weights_guaranteed } else { expansion.weights_regular };
+
+    // The open fee and retry pool, as for a purchase, but paid by the gift authority (and returned to it).
+    let (open_fee, retry_fee) = (config.open_fee_lamports, config.retry_fee_lamports);
+    let retry_pool = retry_fee.checked_mul(config.paid_retries as u64).ok_or(ErrorCode::Overflow)?;
+    let deposit = open_fee.checked_add(retry_pool).ok_or(ErrorCode::Overflow)?;
+    if deposit > 0 {
+        transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.key(),
+                Transfer { from: ctx.accounts.gift_authority.to_account_info(), to: ctx.accounts.pending_pack.to_account_info() },
+            ),
+            deposit,
+        )?;
+    }
+
+    let p = &mut ctx.accounts.pending_pack;
+    p.player = ctx.accounts.player.key();
+    p.expansion_id = expansion_id;
+    p.order_id = gift_id;
+    p.price = 0;
+    p.pack_size = pack_size;
+    p.purchase_slot = clock.slot;
+    p.purchased_at = clock.unix_timestamp;
+    p.sealed = false;
+    p.slot_hash = [0u8; 32];
+    p.open_fee = open_fee;
+    p.retry_fee = retry_fee;
+    p.retry_pool = retry_pool;
+    p.bump = ctx.bumps.pending_pack;
+    p.weights_regular = weights_regular;
+    p.weights_guaranteed = weights_guaranteed;
+    p.rarity_counts = counts;
+    p.redraws = 0;
+    // A $BOOTY pack of price 0: `open_pack` checks the $BOOTY vault and pays nothing out.
+    p.currency = CURRENCY_BOOTY;
+    p.gift = true;
+    p._reserved = [0u8; 31];
+
+    let config = &mut ctx.accounts.config;
+    config.pending_packs = config.pending_packs.checked_add(1).ok_or(ErrorCode::Overflow)?;
+    config.reserved_leaves = reserved;
+    config.gifts_claimed = config.gifts_claimed.checked_add(1).ok_or(ErrorCode::Overflow)?;
+
+    emit_cpi!(GiftPackClaimed {
+        gift_id,
+        expansion_id,
+        player: ctx.accounts.player.key(),
+        pending_pack: ctx.accounts.pending_pack.key(),
+        pack_size,
+        guarantee,
+        purchase_slot: clock.slot,
+    });
+    Ok(())
+}
+
+/// Where a closing PendingPack's rent and unused retry pool go: the player, or for a gift the current gift authority,
+/// which must then be the first remaining account (writable). If gifts were switched off meanwhile (gift authority
+/// reset after a leak), a gift pack still opens and its rent goes to the player. Returns the receiver and the
+/// remaining accounts left for the payout.
+pub fn rent_receiver<'a, 'info>(
+    pending: &PendingPack,
+    config: &Config,
+    player: &AccountInfo<'info>,
+    remaining: &'a [AccountInfo<'info>],
+) -> Result<(AccountInfo<'info>, &'a [AccountInfo<'info>])> {
+    if !pending.gift || config.gift_authority == Pubkey::default() {
+        return Ok((player.clone(), remaining));
+    }
+    let to = remaining.first().ok_or(ErrorCode::WrongRentReceiver)?;
+    require_keys_eq!(to.key(), config.gift_authority, ErrorCode::WrongRentReceiver);
+    require!(to.is_writable, ErrorCode::WrongRentReceiver);
+    Ok((to.clone(), &remaining[1..]))
+}

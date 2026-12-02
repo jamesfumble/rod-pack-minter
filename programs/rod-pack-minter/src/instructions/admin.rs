@@ -35,6 +35,15 @@ pub fn handle_set_approver(ctx: Context<AdminOnly>, approver: Pubkey) -> Result<
     Ok(())
 }
 
+/// The backend key that co-signs and pays gift claims. Pubkey::default() switches gifts off (pending gift packs still
+/// open; their rent then goes to the player).
+pub fn handle_set_gift_authority(ctx: Context<AdminOnly>, gift_authority: Pubkey) -> Result<()> {
+    let c = &mut ctx.accounts.config;
+    require!(gift_authority == Pubkey::default() || (gift_authority != c.approver && gift_authority != c.admin), ErrorCode::WrongGiftAuthority);
+    c.gift_authority = gift_authority;
+    Ok(())
+}
+
 pub fn handle_set_tree_funder(ctx: Context<AdminOnly>, tree_funder: Pubkey) -> Result<()> {
     ctx.accounts.config.tree_funder = tree_funder;
     Ok(())

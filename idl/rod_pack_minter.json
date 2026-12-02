@@ -528,6 +528,348 @@
       ]
     },
     {
+      "name": "claim_gift_cards",
+      "discriminator": [
+        81,
+        196,
+        202,
+        25,
+        121,
+        188,
+        176,
+        19
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "docs": [
+            "Receives the cards. Signs to accept the gift; pays nothing."
+          ],
+          "signer": true
+        },
+        {
+          "name": "gift_authority",
+          "docs": [
+            "The backend's gift authority: co-signs and is the Bubblegum payer (normally the fee payer too)."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "expansion",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  120,
+                  112,
+                  97,
+                  110,
+                  115,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "expansion_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "card_table",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  114,
+                  100,
+                  115
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "expansion_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "accounts": [
+            {
+              "name": "mint_authority"
+            },
+            {
+              "name": "tree_config",
+              "writable": true
+            },
+            {
+              "name": "merkle_tree",
+              "writable": true
+            },
+            {
+              "name": "collection_mint"
+            },
+            {
+              "name": "collection_metadata",
+              "writable": true
+            },
+            {
+              "name": "collection_edition"
+            },
+            {
+              "name": "collection_authority_record"
+            },
+            {
+              "name": "bubblegum_signer"
+            },
+            {
+              "name": "log_wrapper",
+              "address": "noopb9bkMVfRPU8AsbpTUg8AQkHtKwMYZiFUjNRtMmV"
+            },
+            {
+              "name": "compression_program",
+              "address": "cmtDvXumGCrqC1Age74AVPhSRVXJMd8PJS91L8KbNCK"
+            },
+            {
+              "name": "token_metadata_program",
+              "address": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
+            },
+            {
+              "name": "bubblegum_program",
+              "address": "BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY"
+            },
+            {
+              "name": "system_program",
+              "address": "11111111111111111111111111111111"
+            }
+          ]
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "expansion_id",
+          "type": "u16"
+        },
+        {
+          "name": "gift_id",
+          "type": {
+            "array": [
+              "u8",
+              16
+            ]
+          }
+        },
+        {
+          "name": "card_ids",
+          "type": {
+            "vec": "u16"
+          }
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "claim_gift_pack",
+      "discriminator": [
+        142,
+        248,
+        208,
+        217,
+        200,
+        62,
+        117,
+        130
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "docs": [
+            "Receives the cards when the pack is opened. Signs to accept the gift; pays nothing."
+          ],
+          "signer": true
+        },
+        {
+          "name": "gift_authority",
+          "docs": [
+            "The backend's gift authority: co-signs and pays the rent and deposit (normally the fee payer too)."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "expansion",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  120,
+                  112,
+                  97,
+                  110,
+                  115,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "expansion_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "card_table",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  97,
+                  114,
+                  100,
+                  115
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "expansion_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pending_pack",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  97,
+                  99,
+                  107
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              },
+              {
+                "kind": "arg",
+                "path": "gift_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "active_tree_config"
+        },
+        {
+          "name": "standby_tree_config"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority"
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "expansion_id",
+          "type": "u16"
+        },
+        {
+          "name": "gift_id",
+          "type": {
+            "array": [
+              "u8",
+              16
+            ]
+          }
+        },
+        {
+          "name": "pack_size",
+          "type": "u8"
+        },
+        {
+          "name": "guarantee",
+          "type": "bool"
+        },
+        {
+          "name": "expires_at",
+          "type": "i64"
+        }
+      ]
+    },
+    {
       "name": "create_tree",
       "discriminator": [
         165,
@@ -920,6 +1262,9 @@
         },
         {
           "name": "pending_pack",
+          "docs": [
+            "Closed at the end of the handler (to the player, or to the gift authority for a gift pack)."
+          ],
           "writable": true,
           "pda": {
             "seeds": [
@@ -948,7 +1293,7 @@
         {
           "name": "player",
           "docs": [
-            "Receives the cards and the PendingPack's rent."
+            "Receives the cards and (except for gift packs) the PendingPack's rent."
           ],
           "writable": true
         },
@@ -1270,6 +1615,9 @@
         },
         {
           "name": "pending_pack",
+          "docs": [
+            "Closed at the end of the handler (to the player, or to the gift authority for a gift pack)."
+          ],
           "writable": true,
           "pda": {
             "seeds": [
@@ -1676,6 +2024,53 @@
         {
           "name": "refund_after_secs",
           "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "set_gift_authority",
+      "discriminator": [
+        177,
+        76,
+        76,
+        23,
+        146,
+        252,
+        123,
+        91
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "gift_authority",
+          "type": "pubkey"
         }
       ]
     },
@@ -2453,6 +2848,32 @@
       ]
     },
     {
+      "name": "GiftCardsClaimed",
+      "discriminator": [
+        97,
+        146,
+        32,
+        186,
+        18,
+        62,
+        221,
+        53
+      ]
+    },
+    {
+      "name": "GiftPackClaimed",
+      "discriminator": [
+        63,
+        37,
+        78,
+        154,
+        124,
+        59,
+        187,
+        161
+      ]
+    },
+    {
       "name": "PackBought",
       "discriminator": [
         220,
@@ -2804,6 +3225,26 @@
       "code": 6051,
       "name": "BadDiscountPercent",
       "msg": "A discount is 1-99 percent with a valid period"
+    },
+    {
+      "code": 6052,
+      "name": "WrongGiftAuthority",
+      "msg": "Gifts are off or this is not the gift authority"
+    },
+    {
+      "code": 6053,
+      "name": "GiftExpired",
+      "msg": "This gift has expired"
+    },
+    {
+      "code": 6054,
+      "name": "BadGiftSize",
+      "msg": "A gift holds 1-6 cards, or a pack of 1-10"
+    },
+    {
+      "code": 6055,
+      "name": "WrongRentReceiver",
+      "msg": "A gift pack must be closed to the gift authority (remaining account)"
     }
   ],
   "types": [
@@ -3046,11 +3487,27 @@
             "type": "u8"
           },
           {
+            "name": "gift_authority",
+            "docs": [
+              "Backend key that must co-sign every gift claim (`claim_gift_cards`, `claim_gift_pack`) and pays for it: the",
+              "transaction fee, the Bubblegum mints and a gift pack's rent and deposits. Default = gifts off. Separate from",
+              "`approver`: a leaked approver can only co-sign paid purchases, while this key can mint free cards."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "gifts_claimed",
+            "docs": [
+              "Gifts claimed (cards and packs)."
+            ],
+            "type": "u64"
+          },
+          {
             "name": "_reserved",
             "type": {
               "array": [
                 "u8",
-                55
+                15
               ]
             }
           }
@@ -3261,6 +3718,96 @@
           {
             "name": "sale_end",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GiftCardsClaimed",
+      "docs": [
+        "`claim_gift_cards`: the chosen cards were minted to the player."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gift_id",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          },
+          {
+            "name": "expansion_id",
+            "type": "u16"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "tree",
+            "type": "pubkey"
+          },
+          {
+            "name": "first_leaf_index",
+            "docs": [
+              "Leaf index of the first card; card i has leaf index first_leaf_index + i."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "card_ids",
+            "type": {
+              "vec": "u16"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "GiftPackClaimed",
+      "docs": [
+        "`claim_gift_pack`: a free PendingPack was created (order_id = gift_id); `open_pack` mints it like a bought pack",
+        "and emits PackMinted with price 0."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "gift_id",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          },
+          {
+            "name": "expansion_id",
+            "type": "u16"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "pending_pack",
+            "type": "pubkey"
+          },
+          {
+            "name": "pack_size",
+            "type": "u8"
+          },
+          {
+            "name": "guarantee",
+            "type": "bool"
+          },
+          {
+            "name": "purchase_slot",
+            "type": "u64"
           }
         ]
       }
@@ -3679,6 +4226,15 @@
             "type": "u8"
           },
           {
+            "name": "gift",
+            "docs": [
+              "A gift (`claim_gift_pack`): price 0, `order_id` is the gift id, and the rent and the unused retry pool go back",
+              "to the config's gift authority (which paid them) instead of the player. Taken from the spare bytes, so packs",
+              "pending during the upgrade read false."
+            ],
+            "type": "bool"
+          },
+          {
             "name": "_reserved",
             "docs": [
               "Spare bytes, so fields can be added later without breaking packs that are pending during an upgrade."
@@ -3686,7 +4242,7 @@
             "type": {
               "array": [
                 "u8",
-                32
+                31
               ]
             }
           }

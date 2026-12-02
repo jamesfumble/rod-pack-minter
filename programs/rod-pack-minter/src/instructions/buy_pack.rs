@@ -56,15 +56,14 @@ pub struct BuyPack<'info> {
 }
 
 /// Leaves of the active and standby trees that packs can really use. A pack must fit in one tree and a tree can be
-/// rotated away with up to ROTATION_WASTE leaves left, so those are not counted.
-fn free_leaves(ctx: &Context<BuyPack>) -> Result<u64> {
-    let config = &ctx.accounts.config;
+/// rotated away with up to ROTATION_WASTE leaves left, so those are not counted. Shared with `claim_gift_pack`.
+pub fn free_leaves(config: &Config, active_tree_config: &AccountInfo, standby_tree_config: &AccountInfo) -> Result<u64> {
     require!(config.active_tree != Pubkey::default(), ErrorCode::NoActiveTree);
-    let active = TreeConfigView::load(&ctx.accounts.active_tree_config.to_account_info(), &config.active_tree)?;
+    let active = TreeConfigView::load(active_tree_config, &config.active_tree)?;
     let mut free = active.free_leaves().saturating_sub(ROTATION_WASTE);
     if config.standby_tree != Pubkey::default() {
-        require_keys_eq!(ctx.accounts.standby_tree_config.key(), tree_config_address(&config.standby_tree), ErrorCode::BadTreeConfig);
-        let standby = TreeConfigView::load(&ctx.accounts.standby_tree_config.to_account_info(), &config.standby_tree)?;
+        require_keys_eq!(standby_tree_config.key(), tree_config_address(&config.standby_tree), ErrorCode::BadTreeConfig);
+        let standby = TreeConfigView::load(standby_tree_config, &config.standby_tree)?;
         free = free.saturating_add(standby.free_leaves().saturating_sub(ROTATION_WASTE));
     }
     Ok(free)
@@ -88,7 +87,10 @@ pub fn handle_buy_pack(ctx: Context<BuyPack>, expansion_id: u16, order_id: [u8; 
     // weights. Otherwise a paid pack could get stuck.
     let pack_size = expansion.pack_size;
     let reserved = config.reserved_leaves.checked_add(pack_size as u64).ok_or(ErrorCode::Overflow)?;
-    require!(free_leaves(&ctx)? >= reserved, ErrorCode::TreeFull);
+    require!(
+        free_leaves(config, &ctx.accounts.active_tree_config.to_account_info(), &ctx.accounts.standby_tree_config.to_account_info())? >= reserved,
+        ErrorCode::TreeFull
+    );
     let counts = {
         let info = ctx.accounts.card_table.to_account_info();
         let data = info.try_borrow_data()?;
@@ -150,7 +152,8 @@ pub fn handle_buy_pack(ctx: Context<BuyPack>, expansion_id: u16, order_id: [u8; 
     p.rarity_counts = counts;
     p.redraws = 0;
     p.currency = currency;
-    p._reserved = [0u8; 32];
+    p.gift = false;
+    p._reserved = [0u8; 31];
 
     let config = &mut ctx.accounts.config;
     config.pending_packs = config.pending_packs.checked_add(1).ok_or(ErrorCode::Overflow)?;

@@ -396,6 +396,16 @@ const commands = {
         if (diffs.length) process.exitCode = 1;
     },
 
+    // Gifts: the backend key that co-signs and pays gift claims (pass its public address, never a key file), or "off".
+    async 'gift-authority'(address) {
+        if (!address) throw new Error('usage: gift-authority <address>|off');
+        const k = K();
+        const target = address === 'off' ? new PublicKey('11111111111111111111111111111111') : new PublicKey(address);
+        const i = c.ix('set_gift_authority', { gift_authority: target }, { admin: k.admin.publicKey, config: c.configPda() });
+        console.log('set_gift_authority', target.toBase58(), explorer(await send([i], k.admin)));
+        save({ giftAuthority: address === 'off' ? null : target.toBase58() });
+    },
+
     async 'pause-expansion'(stateKey, paused = 'true') {
         const k = K(); const id = state().expansions?.[stateKey]?.id;
         if (!id) throw new Error(`no expansion ${stateKey}`);

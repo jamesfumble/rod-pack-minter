@@ -2,7 +2,9 @@
 //! A purchase has two steps. `buy_pack` (player + backend approver) moves the $BOOTY price into the program's vault.
 //! `open_pack` (anyone, normally the backend a moment later) draws the cards from the purchase slot's hash, mints them,
 //! and releases the price to the shop. A pack nobody opened in time (an outage) gets a fresh slot via `redraw_pack`.
-//! The player pays every fee: the opener is repaid from the player's deposit. Only `admin_mint` can choose a card.
+//! The player pays every fee: the opener is repaid from the player's deposit. Only `admin_mint` and a gift claim can
+//! choose a card. Gifts (`claim_gift_cards`, `claim_gift_pack`) are free for the player: the backend's gift authority
+//! co-signs and pays.
 
 pub mod bubblegum;
 pub mod constants;
@@ -45,6 +47,9 @@ pub mod rod_pack_minter {
     }
     pub fn set_approver(ctx: Context<AdminOnly>, approver: Pubkey) -> Result<()> {
         instructions::admin::handle_set_approver(ctx, approver)
+    }
+    pub fn set_gift_authority(ctx: Context<AdminOnly>, gift_authority: Pubkey) -> Result<()> {
+        instructions::admin::handle_set_gift_authority(ctx, gift_authority)
     }
     pub fn set_tree_funder(ctx: Context<AdminOnly>, tree_funder: Pubkey) -> Result<()> {
         instructions::admin::handle_set_tree_funder(ctx, tree_funder)
@@ -114,10 +119,18 @@ pub mod rod_pack_minter {
     pub fn redraw_pack(ctx: Context<RedrawPack>) -> Result<()> {
         instructions::redraw::handle_redraw_pack(ctx)
     }
-    pub fn refund_pack(ctx: Context<RefundPack>) -> Result<()> {
+    pub fn refund_pack<'info>(ctx: Context<'info, RefundPack<'info>>) -> Result<()> {
         instructions::refund::handle_refund_pack(ctx)
     }
     pub fn admin_mint(ctx: Context<AdminMint>, expansion_id: u16, card_id: u16, count: u8) -> Result<()> {
         instructions::admin_mint::handle_admin_mint(ctx, expansion_id, card_id, count)
+    }
+
+    // Gifts (player + gift authority)
+    pub fn claim_gift_cards(ctx: Context<ClaimGiftCards>, expansion_id: u16, gift_id: [u8; 16], card_ids: Vec<u16>, expires_at: i64) -> Result<()> {
+        instructions::gift::handle_claim_gift_cards(ctx, expansion_id, gift_id, card_ids, expires_at)
+    }
+    pub fn claim_gift_pack(ctx: Context<ClaimGiftPack>, expansion_id: u16, gift_id: [u8; 16], pack_size: u8, guarantee: bool, expires_at: i64) -> Result<()> {
+        instructions::gift::handle_claim_gift_pack(ctx, expansion_id, gift_id, pack_size, guarantee, expires_at)
     }
 }

@@ -1,6 +1,7 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token_interface::{transfer_checked, Mint, TokenAccount, TokenInterface, TransferChecked};
 
+use crate::instructions::gift::rent_receiver;
 use crate::instructions::seal::pay_from_pending;
 use crate::{
     constants::*,
@@ -13,7 +14,8 @@ use crate::{
 /// `redraw_pack`): the admin returns the price of an unopened pack. Admin-only on purpose: the cards of any paid pack are public from the slot after purchase, so a refund
 /// the player could trigger would let them keep good packs and return bad ones. The price goes to the player's own
 /// $BOOTY account, the open fee to the admin (who sent the transaction instead of an opener), and the rent and the
-/// unused retry pool back to the player.
+/// unused retry pool back to the player. A gift pack (price 0) returns its rent and pool to the gift authority, passed
+/// as the remaining account (writable).
 #[event_cpi]
 #[derive(Accounts)]
 pub struct RefundPack<'info> {
@@ -21,8 +23,9 @@ pub struct RefundPack<'info> {
     pub admin: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ ErrorCode::Unauthorized)]
     pub config: Box<Account<'info, Config>>,
+    /// Closed at the end of the handler (to the player, or to the gift authority for a gift pack).
     #[account(
-        mut, close = player,
+        mut,
         seeds = [PACK_SEED, pending_pack.player.as_ref(), pending_pack.order_id.as_ref()],
         bump = pending_pack.bump
     )]
@@ -44,7 +47,7 @@ pub struct RefundPack<'info> {
     pub token_program: Interface<'info, TokenInterface>,
 }
 
-pub fn handle_refund_pack(ctx: Context<RefundPack>) -> Result<()> {
+pub fn handle_refund_pack<'info>(ctx: Context<'info, RefundPack<'info>>) -> Result<()> {
     require_keys_neq!(ctx.accounts.player_token.key(), ctx.accounts.vault.key(), ErrorCode::VaultNotAllowed);
     let now = Clock::get()?.unix_timestamp;
     let pending = &ctx.accounts.pending_pack;
@@ -77,6 +80,9 @@ pub fn handle_refund_pack(ctx: Context<RefundPack>) -> Result<()> {
     // The admin sent this transaction instead of an opener: it gets the open fee; the rest returns to the player.
     let fees = pending.open_fee;
     pay_from_pending(&ctx.accounts.pending_pack.to_account_info(), &ctx.accounts.admin.to_account_info(), fees)?;
+    let player_info = ctx.accounts.player.to_account_info();
+    let (rent_to, _) = rent_receiver(&ctx.accounts.pending_pack, &ctx.accounts.config, &player_info, ctx.remaining_accounts)?;
+    ctx.accounts.pending_pack.close(rent_to)?;
     let config = &mut ctx.accounts.config;
     config.pending_packs = config.pending_packs.checked_sub(1).ok_or(ErrorCode::Overflow)?;
     config.reserved_leaves = config.reserved_leaves.saturating_sub(pack_size as u64);

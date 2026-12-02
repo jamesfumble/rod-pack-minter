@@ -68,11 +68,21 @@ residual risks that were accepted, and the rules the backend must follow.
   of that currency fails (until the admin replaces them with `set_destination` / `set_lust_payment`). Use only
   token accounts the project controls (plain SPL Token accounts). The admin can also change the $LUST split or
   destinations while packs are pending; they apply when those packs open (admin trust, like `set_destination`).
-- **Account layouts.** PendingPack and Expansion have 32 spare bytes for future fields. A layout change without
+- **Account layouts.** Expansion has 32 spare bytes for future fields; PendingPack 31 and Config 15 (gifts took the
+  rest). A layout change without
   them breaks existing accounts (as happened on devnet before mainnet, where expansions 1 and 2 are unreadable).
 - **Admin key** (`CiAdmm...` on mainnet). It controls the program: prices, pause, admin mints, upgrades, refunds. It
   already controls the card collection.
 - **Approver key** (backend). Its holder can sell packs at the on-chain price, but cannot choose cards.
+- **Gift authority key** (backend, `set_gift_authority`). Together with any wallet's signature it can mint free cards
+  of any unpaused expansion: chosen cards (`claim_gift_cards`) or packs (`claim_gift_pack`), with no limit on chain
+  (James decided against an on-chain allowance, 2026-12-02). That is why it must be a different key from the approver
+  and the admin (enforced). If it may have leaked, the admin switches gifts off at once with `set_gift_authority` to
+  the default key, or rotates it; pending gift packs still open (their rent then goes to the player). It only spends
+  its own SOL, so keep a small balance.
+- **Gift ids are not enforced on chain.** A card gift leaves no account behind, so claiming the same `gift_id` twice is
+  stopped only by the backend (one co-signed transaction per gift). A gift pack's PendingPack (seeds player + gift_id)
+  stops a second claim only while it is pending.
 
 ## Backend rules
 
@@ -93,4 +103,10 @@ residual risks that were accepted, and the rules the backend must follow.
 
   Never read events from `Program data:` logs. Match `(player, order_id)`, `currency` and `price` to your order. Recompute the cards from
   `seed` if in doubt.
+- **Gifts.** Generate `gift_id` on the server (random 16 bytes, never reused, never from client input). Co-sign a
+  gift claim only for the transaction the server built, once per gift; build a new one only after the previous one
+  can no longer land (its blockhash expired). Pass the gift's expiry as `expires_at`. Read GiftCardsClaimed, and
+  PackMinted of a gift pack (`order_id` = gift_id, price 0), with the same event rules as above. Open gift packs like
+  bought ones, with the gift authority (writable) as the only remaining account instead of the payout accounts; a
+  PendingPack's `gift` flag says which. Refund a gift pack the same way.
 - **Trees.** Keep a standby tree: create one whenever `standby_tree` is empty (tree funder key).

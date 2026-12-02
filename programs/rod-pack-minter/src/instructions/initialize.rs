@@ -82,6 +82,8 @@ pub fn handle_initialize(ctx: Context<Initialize>, p: InitParams) -> Result<()> 
     c.pending_packs = 0;
     c.packs_refunded = 0;
     c.reserved_leaves = 0;
-    c._reserved = [0u8; 55];
+    c.gift_authority = Pubkey::default();
+    c.gifts_claimed = 0;
+    c._reserved = [0u8; 15];
     Ok(())
 }

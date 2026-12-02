@@ -1,6 +1,7 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
+use crate::instructions::gift::rent_receiver;
 use crate::instructions::mint::*;
 use crate::instructions::seal::{pay_from_pending, seal};
 use crate::{
@@ -16,7 +17,9 @@ use crate::{
 /// the purchase slot's hash, mints them to the player, pays the price out of the vault ($BOOTY: to the shop; $LUST: the
 /// split, the rest burned), pays the opener the open fee and closes the PendingPack (its rent and the unused retry
 /// pool go back to the player). Works while paused, because the pack is already paid. Remaining accounts: the payout
-/// accounts ($BOOTY: the shop account; $LUST: the four split destinations), writable, in config order.
+/// accounts ($BOOTY: the shop account; $LUST: the four split destinations), writable, in config order. A gift pack
+/// (`claim_gift_pack`, price 0) instead takes the config's gift authority, writable, which gets the rent and the unused
+/// retry pool back (nothing when gifts are off: then they go to the player).
 #[event_cpi]
 #[derive(Accounts)]
 pub struct OpenPack<'info> {
@@ -25,13 +28,14 @@ pub struct OpenPack<'info> {
     pub opener: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Box<Account<'info, Config>>,
+    /// Closed at the end of the handler (to the player, or to the gift authority for a gift pack).
     #[account(
-        mut, close = player,
+        mut,
         seeds = [PACK_SEED, pending_pack.player.as_ref(), pending_pack.order_id.as_ref()],
         bump = pending_pack.bump
     )]
     pub pending_pack: Box<Account<'info, PendingPack>>,
-    /// Receives the cards and the PendingPack's rent.
+    /// Receives the cards and (except for gift packs) the PendingPack's rent.
     /// CHECK: must be the pack's player.
     #[account(mut, address = pending_pack.player @ ErrorCode::WrongPlayer)]
     pub player: UncheckedAccount<'info>,
@@ -89,7 +93,8 @@ pub fn handle_open_pack<'info>(ctx: Context<'info, OpenPack<'info>>) -> Result<(
     ctx.accounts.mint.mint_cards(config, expansion, table, &player, &opener, &card_ids)?;
 
     // The price leaves the vault.
-    let (price, currency) = (pending.price, pending.currency);
+    let (rent_to, payout_accounts) = rent_receiver(pending, config, &player, ctx.remaining_accounts)?;
+    let (price, currency, gift) = (pending.price, pending.currency, pending.gift);
     pay_out(
         &ctx.accounts.token_program.to_account_info(),
         &ctx.accounts.vault.to_account_info(),
@@ -99,24 +104,28 @@ pub fn handle_open_pack<'info>(ctx: Context<'info, OpenPack<'info>>) -> Result<(
         config,
         lust,
         currency,
-        ctx.remaining_accounts,
+        payout_accounts,
         price,
     )?;
 
-    // The opener gets the open fee; `close = player` then returns the rent and the unused retry pool to the player.
+    // The opener gets the open fee; closing returns the rent and the unused retry pool to the player (gift: the gift
+    // authority, which paid them).
     let fees = pending.open_fee;
     let (expansion_id, order_id, player_key, tree, first_leaf) =
         (pending.expansion_id, pending.order_id, pending.player, config.active_tree, view.num_minted);
     pay_from_pending(&ctx.accounts.pending_pack.to_account_info(), &opener, fees)?;
+    ctx.accounts.pending_pack.close(rent_to)?;
 
     let n = card_ids.len() as u64;
     let config = &mut ctx.accounts.config;
     config.pending_packs = config.pending_packs.checked_sub(1).ok_or(ErrorCode::Overflow)?;
     config.reserved_leaves = config.reserved_leaves.saturating_sub(pack_size as u64);
-    config.packs_sold = config.packs_sold.checked_add(1).ok_or(ErrorCode::Overflow)?;
+    // Gift packs are counted in gifts_claimed (at claim), not as sales.
+    let sold = if gift { 0 } else { 1 };
+    config.packs_sold = config.packs_sold.checked_add(sold).ok_or(ErrorCode::Overflow)?;
     config.cards_minted = config.cards_minted.checked_add(n).ok_or(ErrorCode::Overflow)?;
     let expansion = &mut ctx.accounts.expansion;
-    expansion.packs_sold = expansion.packs_sold.checked_add(1).ok_or(ErrorCode::Overflow)?;
+    expansion.packs_sold = expansion.packs_sold.checked_add(sold).ok_or(ErrorCode::Overflow)?;
     expansion.cards_minted = expansion.cards_minted.checked_add(n).ok_or(ErrorCode::Overflow)?;
 
     emit_cpi!(PackMinted { expansion_id, order_id, player: player_key, tree, first_leaf_index: first_leaf, card_ids, currency, price, seed });

@@ -106,4 +106,12 @@ pub enum ErrorCode {
     WrongDestination,
     #[msg("A discount is 1-99 percent with a valid period")]
     BadDiscountPercent,
+    #[msg("Gifts are off or this is not the gift authority")]
+    WrongGiftAuthority,
+    #[msg("This gift has expired")]
+    GiftExpired,
+    #[msg("A gift holds 1-6 cards, or a pack of 1-10")]
+    BadGiftSize,
+    #[msg("A gift pack must be closed to the gift authority (remaining account)")]
+    WrongRentReceiver,
 }

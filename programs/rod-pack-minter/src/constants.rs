@@ -28,6 +28,8 @@ pub const MAX_PACK_SIZE: u8 = 10;
 /// The active tree may be rotated to the standby tree once it has fewer free leaves than this.
 pub const ROTATE_BELOW_FREE_LEAVES: u64 = MAX_PACK_SIZE as u64;
 pub const MAX_ADMIN_MINT: u8 = 6;
+/// Most cards one `claim_gift_cards` mints (one transaction; a larger gift is split by the backend).
+pub const MAX_GIFT_CARDS: usize = 6;
 
 /// Rarities 0..RARITY_COUNT (First Crush: 0 Common, 1 Rare, 2 Epic). Four slots leave room for a later Legendary tier.
 pub const RARITY_COUNT: usize = 4;

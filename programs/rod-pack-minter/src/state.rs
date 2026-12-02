@@ -52,7 +52,14 @@ pub struct Config {
     /// How many seals/redraws the player's deposit pays for (the retry pool is `retry_fee_lamports * paid_retries`).
     /// The unused part of the pool goes back to the player when the pack is opened.
     pub paid_retries: u8,
-    pub _reserved: [u8; 55],
+    // ---- v3 (gifts). Taken from the spare bytes, so existing configs read it as Pubkey::default() (gifts off). ----
+    /// Backend key that must co-sign every gift claim (`claim_gift_cards`, `claim_gift_pack`) and pays for it: the
+    /// transaction fee, the Bubblegum mints and a gift pack's rent and deposits. Default = gifts off. Separate from
+    /// `approver`: a leaked approver can only co-sign paid purchases, while this key can mint free cards.
+    pub gift_authority: Pubkey,
+    /// Gifts claimed (cards and packs).
+    pub gifts_claimed: u64,
+    pub _reserved: [u8; 15],
 }
 
 impl Config {
@@ -95,8 +102,12 @@ pub struct PendingPack {
     pub retry_pool: u64,
     /// CURRENCY_BOOTY or CURRENCY_LUST: which vault holds `price` (raw units of that mint).
     pub currency: u8,
+    /// A gift (`claim_gift_pack`): price 0, `order_id` is the gift id, and the rent and the unused retry pool go back
+    /// to the config's gift authority (which paid them) instead of the player. Taken from the spare bytes, so packs
+    /// pending during the upgrade read false.
+    pub gift: bool,
     /// Spare bytes, so fields can be added later without breaking packs that are pending during an upgrade.
-    pub _reserved: [u8; 32],
+    pub _reserved: [u8; 31],
 }
 
 /// $LUST payments. PDA ["lust"]. A $LUST price is split on opening: `split_bps[i]` to `destinations[i]` (team,
@@ -311,6 +322,31 @@ pub struct AdminMinted {
     pub tree: Pubkey,
     pub first_leaf_index: u64,
     pub count: u8,
+}
+
+/// `claim_gift_cards`: the chosen cards were minted to the player.
+#[event]
+pub struct GiftCardsClaimed {
+    pub gift_id: [u8; 16],
+    pub expansion_id: u16,
+    pub player: Pubkey,
+    pub tree: Pubkey,
+    /// Leaf index of the first card; card i has leaf index first_leaf_index + i.
+    pub first_leaf_index: u64,
+    pub card_ids: Vec<u16>,
+}
+
+/// `claim_gift_pack`: a free PendingPack was created (order_id = gift_id); `open_pack` mints it like a bought pack
+/// and emits PackMinted with price 0.
+#[event]
+pub struct GiftPackClaimed {
+    pub gift_id: [u8; 16],
+    pub expansion_id: u16,
+    pub player: Pubkey,
+    pub pending_pack: Pubkey,
+    pub pack_size: u8,
+    pub guarantee: bool,
+    pub purchase_slot: u64,
 }
 
 #[event]

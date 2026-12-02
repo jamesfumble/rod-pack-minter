@@ -105,7 +105,7 @@ Layout: Config takes `gift_authority` + `gifts_claimed` from its spare bytes, Pe
 read as zero on existing accounts (gifts off, not a gift), so no migration is needed and pending packs survive the
 upgrade.
 
-Devnet: built and upgraded from `feat/gifts` (see `upgradedAt` in deployments/devnet.json). Gifts stay off until the
+Devnet: upgraded from `feat/gifts` a1852c0 on 2026-12-02 (tx 3tv4NNEC…, program data 686,232 bytes). Gifts stay off until the
 gift authority is set. Setting it (and switching gifts off) belongs in the admin site, as a backend-built admin
 transaction like `set_paused`; `node scripts/devnet.mjs gift-authority <address>|off` remains only for Surfpool
 rehearsals. The gift authority is a new hot key of the backend (not the approver), funded with ~0.1 devnet SOL.

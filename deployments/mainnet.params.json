@@ -1,0 +1,24 @@
+{
+  "admin": "CiAdmmKS8CWfyViauk5VJt92jFswNTsKgG7Ciqt6H7D7",
+  "approver": "",
+  "treeFunder": "",
+  "giftAuthority": "",
+  "bootyMint": "",
+  "shopWallet": "",
+  "lustMint": "",
+  "lustWallets": { "team": "", "giveaway": "", "stake": "", "absorption": "" },
+  "lustSplitBps": [1000, 1000, 4500, 2500],
+  "collectionMint": "CARDZyRf4WTYYPv8WwkeNeFfCa15kYfzvXAQsoFBbrPR",
+  "creator": "GSqgkoPSWXgyovHvpqZgdW7SQ6P23dMH5dweWMNMLbGD",
+  "royaltyBps": 690,
+  "symbol": "",
+  "packSize": 6,
+  "weightsRegular": [70, 25, 5, 0],
+  "weightsGuaranteed": [0, 25, 5, 0],
+  "tree": { "depth": 14, "buffer": 64, "canopy": 8 },
+  "fees": { "open": 20000, "retry": 5000, "paidRetries": 3, "refundAfterSecs": 86400 },
+  "expansions": [
+    { "key": "first_crush", "name": "First Crush", "cardList": "C:/Projects/rod-expansions/First Crush/CardListStructureInfo.json", "priceBooty": 150, "priceLust": 0 },
+    { "key": "angels_demons", "name": "Angels & Demons", "cardList": "C:/Projects/rod-expansions/Angels & Demons/CardListStructureInfo.json", "priceBooty": 400, "priceLust": 0 }
+  ]
+}

@@ -8,6 +8,8 @@ pub const MINT_AUTHORITY_SEED: &[u8] = b"mint_authority";
 pub const VAULT_SEED: &[u8] = b"vault";
 pub const PACK_SEED: &[u8] = b"pack";
 pub const LUST_SEED: &[u8] = b"lust";
+/// GiftReceipt PDA ["gift", gift_id]: makes a gift id single use on chain.
+pub const GIFT_SEED: &[u8] = b"gift";
 
 /// Payment currencies of `buy_pack`.
 pub const CURRENCY_BOOTY: u8 = 0;

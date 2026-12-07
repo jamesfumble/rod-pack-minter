@@ -8,7 +8,6 @@
 //! expansion is paused (the backend then leaves the gift unclaimed); the sale period does not apply.
 
 use anchor_lang::prelude::*;
-use anchor_lang::system_program::{transfer, Transfer};
 
 use crate::instructions::buy_pack::free_leaves;
 use crate::instructions::mint::*;
@@ -16,7 +15,7 @@ use crate::{
     constants::*,
     draw::effective_weights,
     error::ErrorCode,
-    state::{rarity_counts, CardTable, Config, Expansion, GiftCardsClaimed, GiftPackClaimed, PendingPack},
+    state::{rarity_counts, CardTable, Config, Expansion, GiftCardsClaimed, GiftPackClaimed, GiftReceipt, PendingPack},
 };
 
 fn check_gift(config: &Config, expansion: &Expansion, gift_authority: &Pubkey, expires_at: i64, now: i64) -> Result<()> {
@@ -31,7 +30,7 @@ fn check_gift(config: &Config, expansion: &Expansion, gift_authority: &Pubkey, e
 /// Chosen cards (1-MAX_GIFT_CARDS, repeats allowed), minted straight to the player.
 #[event_cpi]
 #[derive(Accounts)]
-#[instruction(expansion_id: u16)]
+#[instruction(expansion_id: u16, gift_id: [u8; 16])]
 pub struct ClaimGiftCards<'info> {
     /// Receives the cards. Signs to accept the gift; pays nothing.
     pub player: Signer<'info>,
@@ -44,7 +43,11 @@ pub struct ClaimGiftCards<'info> {
     pub expansion: Box<Account<'info, Expansion>>,
     #[account(seeds = [CARDS_SEED, expansion_id.to_le_bytes().as_ref()], bump = card_table.bump)]
     pub card_table: Box<Account<'info, CardTable>>,
+    /// Makes the gift id single use: a second claim fails because the receipt exists.
+    #[account(init, payer = gift_authority, space = 8 + GiftReceipt::INIT_SPACE, seeds = [GIFT_SEED, gift_id.as_ref()], bump)]
+    pub gift_receipt: Box<Account<'info, GiftReceipt>>,
     pub mint: MintAccounts<'info>,
+    pub system_program: Program<'info, System>,
 }
 
 pub fn handle_claim_gift_cards(ctx: Context<ClaimGiftCards>, expansion_id: u16, gift_id: [u8; 16], card_ids: Vec<u16>, expires_at: i64) -> Result<()> {
@@ -83,15 +86,15 @@ pub fn handle_claim_gift_cards(ctx: Context<ClaimGiftCards>, expansion_id: u16, 
 
 /// A free pack, or N random cards (a pack of N without the guarantee). Creates a PendingPack exactly like `buy_pack`
 /// (order_id = gift_id, price 0), so the cards come from the claim slot's hash and `open_pack` mints them: nobody can
-/// see or choose them before the claim lands. The gift authority pays the rent and the open/retry deposit; they go back
-/// to it when the pack is opened (pass it as the remaining account of `open_pack`).
+/// see or choose them before the claim lands. The gift authority pays the rent (no open fee or retry pool); it goes
+/// back to it when the pack is opened (pass it as the remaining account of `open_pack`).
 #[event_cpi]
 #[derive(Accounts)]
 #[instruction(expansion_id: u16, gift_id: [u8; 16])]
 pub struct ClaimGiftPack<'info> {
     /// Receives the cards when the pack is opened. Signs to accept the gift; pays nothing.
     pub player: Signer<'info>,
-    /// The backend's gift authority: co-signs and pays the rent and deposit (normally the fee payer too).
+    /// The backend's gift authority: co-signs and pays the rent of the PendingPack and the receipt (normally the fee payer too).
     #[account(mut)]
     pub gift_authority: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump)]
@@ -105,6 +108,9 @@ pub struct ClaimGiftPack<'info> {
         seeds = [PACK_SEED, player.key().as_ref(), gift_id.as_ref()], bump
     )]
     pub pending_pack: Box<Account<'info, PendingPack>>,
+    /// Makes the gift id single use, also after the pack was opened and its PendingPack closed.
+    #[account(init, payer = gift_authority, space = 8 + GiftReceipt::INIT_SPACE, seeds = [GIFT_SEED, gift_id.as_ref()], bump)]
+    pub gift_receipt: Box<Account<'info, GiftReceipt>>,
     /// CHECK: Bubblegum tree config of the active tree (checked in `free_leaves`).
     pub active_tree_config: UncheckedAccount<'info>,
     /// CHECK: tree config of the standby tree, or the active tree config again when there is no standby tree.
@@ -144,19 +150,9 @@ pub fn handle_claim_gift_pack(
     // Without the guarantee the last slot uses the regular weights like every other slot.
     let weights_guaranteed = if guarantee { expansion.weights_guaranteed } else { expansion.weights_regular };
 
-    // The open fee and retry pool, as for a purchase, but paid by the gift authority (and returned to it).
-    let (open_fee, retry_fee) = (config.open_fee_lamports, config.retry_fee_lamports);
-    let retry_pool = retry_fee.checked_mul(config.paid_retries as u64).ok_or(ErrorCode::Overflow)?;
-    let deposit = open_fee.checked_add(retry_pool).ok_or(ErrorCode::Overflow)?;
-    if deposit > 0 {
-        transfer(
-            CpiContext::new(
-                ctx.accounts.system_program.key(),
-                Transfer { from: ctx.accounts.gift_authority.to_account_info(), to: ctx.accounts.pending_pack.to_account_info() },
-            ),
-            deposit,
-        )?;
-    }
+    // No open fee and no retry pool: whoever opened or sealed a gift pack first would otherwise keep part of the gift
+    // authority's deposit. The backend opens gift packs at its own cost; the gift authority pays only the rent.
+    let (open_fee, retry_fee, retry_pool) = (0u64, 0u64, 0u64);
 
     let p = &mut ctx.accounts.pending_pack;
     p.player = ctx.accounts.player.key();

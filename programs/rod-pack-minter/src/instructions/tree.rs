@@ -93,7 +93,11 @@ pub struct RotateTree<'info> {
 
 pub fn handle_rotate_tree(ctx: Context<RotateTree>) -> Result<()> {
     let config = &ctx.accounts.config;
-    require!(config.standby_tree != Pubkey::default(), ErrorCode::NoStandbyTree);
+    // Nothing to rotate (someone already rotated, e.g. a front-run of the backend's [rotate_tree, open_pack]): succeed
+    // without a change, so the instruction that follows still runs against the current active tree.
+    if config.standby_tree == Pubkey::default() {
+        return Ok(());
+    }
     if config.active_tree != Pubkey::default() {
         let view = TreeConfigView::load(&ctx.accounts.active_tree_config.to_account_info(), &config.active_tree)?;
         require!(view.free_leaves() < ROTATE_BELOW_FREE_LEAVES, ErrorCode::TreeNotFull);

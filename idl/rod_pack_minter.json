@@ -622,6 +622,30 @@
           }
         },
         {
+          "name": "gift_receipt",
+          "docs": [
+            "Makes the gift id single use: a second claim fails because the receipt exists."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  105,
+                  102,
+                  116
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "gift_id"
+              }
+            ]
+          }
+        },
+        {
           "name": "mint",
           "accounts": [
             {
@@ -672,6 +696,10 @@
               "address": "11111111111111111111111111111111"
             }
           ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         },
         {
           "name": "event_authority"
@@ -729,7 +757,7 @@
         {
           "name": "gift_authority",
           "docs": [
-            "The backend's gift authority: co-signs and pays the rent and deposit (normally the fee payer too)."
+            "The backend's gift authority: co-signs and pays the rent of the PendingPack and the receipt (normally the fee payer too)."
           ],
           "writable": true,
           "signer": true
@@ -816,6 +844,30 @@
               {
                 "kind": "account",
                 "path": "player"
+              },
+              {
+                "kind": "arg",
+                "path": "gift_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "gift_receipt",
+          "docs": [
+            "Makes the gift id single use, also after the pack was opened and its PendingPack closed."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  105,
+                  102,
+                  116
+                ]
               },
               {
                 "kind": "arg",
@@ -2295,6 +2347,22 @@
               }
             ]
           }
+        },
+        {
+          "name": "lust_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  117,
+                  115,
+                  116
+                ]
+              }
+            ]
+          }
         }
       ],
       "args": []
@@ -2807,6 +2875,19 @@
       ]
     },
     {
+      "name": "GiftReceipt",
+      "discriminator": [
+        206,
+        3,
+        113,
+        150,
+        169,
+        23,
+        38,
+        137
+      ]
+    },
+    {
       "name": "LustConfig",
       "discriminator": [
         3,
@@ -3245,6 +3326,21 @@
       "code": 6055,
       "name": "WrongRentReceiver",
       "msg": "A gift pack must be closed to the gift authority (remaining account)"
+    },
+    {
+      "code": 6056,
+      "name": "ApproverRedrawUsed",
+      "msg": "The approver may redraw a pack only once; a further redraw needs the admin"
+    },
+    {
+      "code": 6057,
+      "name": "KeysNotSeparate",
+      "msg": "The approver, gift authority and admin must be different keys"
+    },
+    {
+      "code": 6058,
+      "name": "SameMint",
+      "msg": "$BOOTY and $LUST must be different mints"
     }
   ],
   "types": [
@@ -3810,6 +3906,17 @@
             "type": "u64"
           }
         ]
+      }
+    },
+    {
+      "name": "GiftReceipt",
+      "docs": [
+        "Marks a claimed gift id (PDA [\"gift\", gift_id], no data). Created by both gift claims and never closed, so the same",
+        "gift id can be claimed only once, whatever the backend does."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": []
       }
     },
     {

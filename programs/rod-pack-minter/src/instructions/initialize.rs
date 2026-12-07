@@ -55,6 +55,7 @@ pub fn handle_initialize(ctx: Context<Initialize>, p: InitParams) -> Result<()> 
     require_keys_neq!(ctx.accounts.booty_destination.key(), ctx.accounts.vault.key(), ErrorCode::VaultNotAllowed);
     validate_tree_size(p.tree_max_depth, p.tree_max_buffer, p.tree_canopy_depth)?;
     validate_fees(p.open_fee_lamports, p.retry_fee_lamports, p.paid_retries, p.refund_after_secs)?;
+    require_keys_neq!(p.approver, ctx.accounts.admin.key(), ErrorCode::KeysNotSeparate);
     let c = &mut ctx.accounts.config;
     c.admin = ctx.accounts.admin.key();
     c.pending_admin = Pubkey::default();

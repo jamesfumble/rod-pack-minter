@@ -14,7 +14,7 @@ go to `deployments/mainnet.json`.
 | Prices | First Crush 150 $BOOTY, Angels & Demons 400 $BOOTY. $LUST prices: open (0 = not sold for $LUST until set in the catalog) |
 | Fees | As on devnet: open fee 20,000 lamports, 3 retries of 5,000, admin refund after 24 h |
 | Old cNFTs | There are no First Crush cNFTs on mainnet. The other original cNFTs in `TREEvWX...` are not affected: the tree allowlist (`program_card_sets`) only covers First Crush and Angels & Demons |
-| Before the deploy | A rehearsal on Surfpool forked from mainnet, a security review of the gifts code and a new review of the whole program |
+| Before the deploy | A rehearsal on Surfpool forked from mainnet, a security review of the gifts code and a new review of the whole program. Both reviews (2026-12-07) found no critical or high issue; their findings are fixed in the program and the backend (see `docs/security.md`) |
 
 ## Keys
 
@@ -34,13 +34,13 @@ All four backend keys are new: none is reused from devnet. Only their public add
 
 | Item | SOL |
 |---|---|
-| Program data (the gifts build, about 686 KB) | 3.49 |
+| Program data (about 706 KB with the 2026-12-07 review fixes) | 3.59 |
 | Config, the $BOOTY and $LUST vaults, LustConfig, the collection authority record, the lookup table | 0.015 |
 | First Crush: expansion + 66-card table | 0.039 |
 | Angels & Demons: expansion + 338-card table | 0.187 |
 | Two trees (active + standby) | 0.490 |
 | Fees (about 700 deploy writes and about 70 set-up transactions, with a priority fee) | about 0.05 |
-| **Total** | **about 4.3**: have **5 SOL** on `CiAdmm...` |
+| **Total** | **about 4.4**: have **5 SOL** on `CiAdmm...` |
 
 `node scripts/mainnet.mjs check` prints the exact amount still to spend.
 

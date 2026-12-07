@@ -29,16 +29,16 @@ Plan and decisions: `ci-cardgame/docs/plans/2026-11-22-first-crush-expansion.md`
 | `add_expansion`, `update_expansion`, `set_price`, `set_sale_period`, `set_expansion_paused`, `upsert_cards` | admin | Expansions. `set_price` and `set_sale_period` mirror the shop catalog: list prices in whole $BOOTY and $LUST (0 = not sold for that currency), one percentage discount with its period, the availability window. Cards are appended or renamed (only while nothing is pending), never removed or re-rarified |
 | `set_lust_payment` | admin | $LUST mint, vault and the four split destinations with their shares (the rest is burned) |
 | `create_tree` | admin or tree funder | Initialises a pre-allocated tree with the program's PDA as creator and delegate; becomes active or standby |
-| `rotate_tree` | anyone | Promotes the standby tree once the active tree has fewer than 10 free leaves |
+| `rotate_tree` | anyone | Promotes the standby tree once the active tree has fewer than 10 free leaves. Without a standby tree it changes nothing (and succeeds) |
 | `buy_pack(expansion_id, order_id, currency, max_price)` | player + approver | Step 1: price to the currency's vault, PendingPack, fee deposit |
 | `open_pack` | anyone | Step 2: seal, draw, mint, pay out the price (remaining accounts: the payout accounts), open fee to the opener, rent and unused pool back to the player |
 | `seal_pack` | anyone | Stores the purchase slot's hash early (when opening must wait); paid from the deposit |
-| `redraw_pack` | approver or admin | After an outage: gives an unopened, unsealed pack whose slot hash expired a new purchase slot |
+| `redraw_pack` | approver (once per pack) or admin | After an outage: gives an unopened, unsealed pack whose slot hash expired a new purchase slot |
 | `refund_pack` | admin | Support tool only: price back to the player for an unopened pack (after `refund_after_secs`) |
 | `admin_mint(expansion_id, card_id, count)` | admin | Mints a chosen card to any wallet, no payment |
 | `set_gift_authority(gift_authority)` | admin | The backend key that co-signs and pays gift claims. Default (`11111111111111111111111111111111`) = gifts off. Never the approver or the admin |
-| `claim_gift_cards(expansion_id, gift_id, card_ids, expires_at)` | player + gift authority | A gift of chosen cards (1-6, repeats allowed) minted to the player. Free for the player |
-| `claim_gift_pack(expansion_id, gift_id, pack_size, guarantee, expires_at)` | player + gift authority | A free PendingPack (order_id = gift_id, price 0) that `open_pack` opens like a bought one. `pack_size` 0 = the expansion's; `guarantee=false` = N random cards (no last-card guarantee). The gift authority pays the rent and deposit and gets them back at opening (pass it as `open_pack`'s remaining account) |
+| `claim_gift_cards(expansion_id, gift_id, card_ids, expires_at)` | player + gift authority | A gift of chosen cards (1-6, repeats allowed) minted to the player. Free for the player. Creates the receipt PDA `["gift", gift_id]`, so a gift id is claimed once |
+| `claim_gift_pack(expansion_id, gift_id, pack_size, guarantee, expires_at)` | player + gift authority | A free PendingPack (order_id = gift_id, price 0) that `open_pack` opens like a bought one. `pack_size` 0 = the expansion's; `guarantee=false` = N random cards (no last-card guarantee). No open fee or retry pool. The gift authority pays the rent and gets it back at opening (pass it as `open_pack`'s remaining account), and pays the gift receipt |
 
 Pause (global or per expansion) stops `buy_pack`, `admin_mint` and gift claims; already paid or claimed packs can still be
 opened. Gift claims ignore the sale period. `expires_at` (unix seconds, 0 = never) is the last second a claim may land.
@@ -55,7 +55,7 @@ anchor build                     # target\deploy\rod_pack_minter.so + target\idl
 cargo test -p rod-pack-minter -- --nocapture
 ```
 
-The tests (50) run in LiteSVM with the real Metaplex programs. Measured: `buy_pack` ~30-46k CU, `open_pack` of 6 cards
+The tests (53) run in LiteSVM with the real Metaplex programs. Measured: `buy_pack` ~30-46k CU, `open_pack` of 6 cards
 ~400-440k CU, 10 cards ~650-770k CU (also with a full 400-card table), `admin_mint` of 3 cards ~200k CU, `claim_gift_cards` of 3 / 6
 cards ~197k / ~354k CU, `claim_gift_pack` ~29k CU (callers must set a compute limit). With a lookup table: `buy_pack` 444-476 bytes, `rotate_tree` + `open_pack` 361-377 bytes.
 

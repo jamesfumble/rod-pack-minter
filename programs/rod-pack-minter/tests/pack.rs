@@ -166,11 +166,18 @@ fn the_retry_pool_pays_three_redraws_and_the_rest_returns_to_the_player() {
     let sol_before = env.svm.get_balance(&env.player.pubkey()).unwrap();
     let order = env.buy(id, 150 * BOOTY).unwrap();
     assert_eq!(env.pending(&order).unwrap().retry_pool, RETRY_POOL);
-    let caller = env.approver.insecure_clone();
-    // Four outages in a row: the first three redraws are paid from the pool, the fourth is not (pool empty).
+    let approver = env.approver.insecure_clone();
+    let admin = env.admin.insecure_clone();
+    // Four outages in a row: the approver redraws once, then only the admin may (a leaked approver key must not
+    // re-roll its own packs). The first three redraws are paid from the pool, the fourth is not (pool empty).
     for round in 0..4u64 {
         let slot = env.pending(&order).unwrap().purchase_slot;
         warp(&mut env.svm, slot + 600);
+        if round > 0 {
+            let ix = env.redraw_ix(&approver.pubkey(), &order);
+            assert_err(send(&mut env.svm, &[ix], &approver, &[]), "ApproverRedrawUsed");
+        }
+        let caller = if round == 0 { approver.insecure_clone() } else { admin.insecure_clone() };
         let before = env.svm.get_balance(&caller.pubkey()).unwrap();
         let ix = env.redraw_ix(&caller.pubkey(), &order);
         send(&mut env.svm, &[ix], &caller, &[]).expect("redraw");
@@ -696,6 +703,7 @@ fn payment_switch_waits_for_pending_packs() {
                 booty_mint: env.booty_mint,
                 booty_destination: env.shop_token,
                 vault: vault_pda(&env.booty_mint),
+                lust_config: Pubkey::find_program_address(&[LUST_SEED], &rod_pack_minter::ID).0,
             }
             .to_account_metas(None),
         )
@@ -747,9 +755,11 @@ fn trees_are_made_by_admin_or_funder_and_rotate_when_full() {
     assert_err(env.buy(id, 150 * BOOTY), "TreeFull");
     assert_eq!(token_amount(&env.svm, &env.player_token), booty);
 
+    // Without a standby tree, rotate_tree changes nothing (and succeeds).
     let rotate = env.rotate_ix();
     let admin = env.admin.insecure_clone();
-    assert_err(send(&mut env.svm, &[rotate], &admin, &[]), "NoStandbyTree");
+    send(&mut env.svm, &[rotate], &admin, &[]).expect("rotate without a standby is a no-op");
+    assert_eq!(env.config().active_tree, first);
     let intruder = Keypair::new();
     env.svm.airdrop(&intruder.pubkey(), 10_000_000_000).unwrap();
     assert_err(env.create_tree(&intruder), "Unauthorized");
@@ -773,6 +783,9 @@ fn trees_are_made_by_admin_or_funder_and_rotate_when_full() {
             m.pubkey = bubblegum::tree_config_address(&standby);
         }
     }
+    // Someone rotates first (front-run): the backend's [rotate_tree, open_pack] still goes through.
+    let intruder_rotate = env.rotate_ix();
+    send(&mut env.svm, &[intruder_rotate], &intruder, &[]).expect("anyone may rotate");
     let opener = env.opener.insecure_clone();
     send(&mut env.svm, &[compute_limit_ix(1_400_000), rotate, open], &opener, &[]).expect("rotate + open");
     let c = env.config();
@@ -820,4 +833,42 @@ fn nobody_can_mint_into_a_program_tree_directly() {
     };
     assert!(send(&mut env.svm, &[ix], &owner, &[]).is_err(), "direct mint must fail");
     assert_eq!(env.num_minted(&tree), 0);
+}
+
+#[test]
+fn the_approver_gift_authority_and_admin_stay_separate() {
+    let (mut env, _, _) = Env::ready();
+    let gifter = Pubkey::new_unique();
+    let ix = env.admin_ix(rod_pack_minter::instruction::SetGiftAuthority { gift_authority: gifter }.data());
+    env.run_admin(ix).unwrap();
+    let ix = env.admin_ix(rod_pack_minter::instruction::SetApprover { approver: gifter }.data());
+    assert_err(env.run_admin(ix), "KeysNotSeparate");
+    let ix = env.admin_ix(rod_pack_minter::instruction::SetApprover { approver: env.admin.pubkey() }.data());
+    assert_err(env.run_admin(ix), "KeysNotSeparate");
+    let ix = env.admin_ix(rod_pack_minter::instruction::ProposeAdmin { new_admin: gifter }.data());
+    assert_err(env.run_admin(ix), "KeysNotSeparate");
+    let ix = env.admin_ix(rod_pack_minter::instruction::ProposeAdmin { new_admin: env.approver.pubkey() }.data());
+    assert_err(env.run_admin(ix), "KeysNotSeparate");
+    let fresh = Pubkey::new_unique();
+    let ix = env.admin_ix(rod_pack_minter::instruction::SetApprover { approver: fresh }.data());
+    env.run_admin(ix).expect("a separate key");
+}
+
+#[test]
+fn booty_cannot_be_moved_to_the_lust_mint() {
+    let (mut env, _, _) = Env::ready();
+    let ix = Instruction::new_with_bytes(
+        rod_pack_minter::ID,
+        &rod_pack_minter::instruction::SetPayment {}.data(),
+        rod_pack_minter::accounts::SetPayment {
+            admin: env.admin.pubkey(),
+            config: config_pda(),
+            booty_mint: env.lust_mint,
+            booty_destination: env.lust_dests[0],
+            vault: vault_pda(&env.lust_mint),
+            lust_config: Pubkey::find_program_address(&[LUST_SEED], &rod_pack_minter::ID).0,
+        }
+        .to_account_metas(None),
+    );
+    assert_err(env.run_admin(ix), "SameMint");
 }

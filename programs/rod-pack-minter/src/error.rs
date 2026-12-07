@@ -114,4 +114,10 @@ pub enum ErrorCode {
     BadGiftSize,
     #[msg("A gift pack must be closed to the gift authority (remaining account)")]
     WrongRentReceiver,
+    #[msg("The approver may redraw a pack only once; a further redraw needs the admin")]
+    ApproverRedrawUsed,
+    #[msg("The approver, gift authority and admin must be different keys")]
+    KeysNotSeparate,
+    #[msg("$BOOTY and $LUST must be different mints")]
+    SameMint,
 }

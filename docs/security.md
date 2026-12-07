@@ -19,7 +19,9 @@ residual risks that were accepted, and the rules the backend must follow.
   next slot, so a refund the player could trigger would let them return bad packs.
 - **Outages: redraw, not refund.** A pack whose slot hash left SlotHashes (~512 slots) before anyone sealed or
   opened it gets a new purchase slot from `redraw_pack`. Only the backend approver (automatically) or the admin may
-  call it, so a player or a colluding validator cannot time the new draw slot.
+  call it, so a player or a colluding validator cannot time the new draw slot. The approver may redraw a pack only
+  once (`ApproverRedrawUsed`); a further redraw needs the admin, so a leaked approver key cannot re-roll its holder's
+  own packs (best-of-N) (review 2026-12-07, M-1).
   The new slot's hash does not exist yet when the redraw is sent, so the redraw is as fair as a new purchase. The
   price never leaves the vault. There is no fallback hash known in advance. A separate `seal_pack` is paid from the
   retry pool only from 150 slots after purchase, so bots gain nothing by sealing every pack at once.
@@ -48,6 +50,15 @@ residual risks that were accepted, and the rules the backend must follow.
     SlotHashes); otherwise it fails with `PackStillOpenable` / `AlreadySealed`.
 - **Set-up.** Only the upgrade authority can `initialize`. Every admin instruction checks `has_one = admin`. The
   admin change is two-step.
+- **Separate keys.** The approver, the gift authority and the admin are always different keys: checked in
+  `initialize`, `set_approver`, `set_gift_authority`, `propose_admin` and `accept_admin` (`KeysNotSeparate`). `set_payment`
+  refuses the $LUST mint as the $BOOTY mint (`SameMint`).
+- **Gift ids are single use.** Both gift claims create a receipt PDA `["gift", gift_id]` (never closed, ~0.00095 SOL paid
+  by the gift authority), so the same gift id can never be claimed twice, also after a gift pack was opened.
+- **Gift packs carry no deposit.** A gift pack has no open fee and no retry pool, so whoever opens or seals it first
+  gains nothing. The gift authority pays only the PendingPack's rent, returned at opening, and the receipt.
+- **Rotation cannot be front-run into a failure.** `rotate_tree` with no standby tree succeeds without a change, so
+  a following `open_pack` against the current active tree still runs.
 
 ## Accepted residual risks
 
@@ -73,16 +84,18 @@ residual risks that were accepted, and the rules the backend must follow.
   them breaks existing accounts (as happened on devnet before mainnet, where expansions 1 and 2 are unreadable).
 - **Admin key** (`CiAdmm...` on mainnet). It controls the program: prices, pause, admin mints, upgrades, refunds. It
   already controls the card collection.
-- **Approver key** (backend). Its holder can sell packs at the on-chain price, but cannot choose cards.
+- **Approver key** (backend). Its holder can sell packs at the on-chain price, but cannot choose cards. With a leaked
+  approver key a holder can buy their own pack outside the shop and, if it is bad, leave it unopened for one
+  redraw: best-of-2 at most, since further redraws need the admin. The backend opens every pending pack of the program
+  (also ones it did not sell) and alerts on unknown ones; the response to a leak is `set_approver` to a new key.
 - **Gift authority key** (backend, `set_gift_authority`). Together with any wallet's signature it can mint free cards
   of any unpaused expansion: chosen cards (`claim_gift_cards`) or packs (`claim_gift_pack`), with no limit on chain
   (James decided against an on-chain allowance, 2026-12-02). That is why it must be a different key from the approver
   and the admin (enforced). If it may have leaked, the admin switches gifts off at once with `set_gift_authority` to
-  the default key, or rotates it; pending gift packs still open (their rent then goes to the player). It only spends
-  its own SOL, so keep a small balance.
-- **Gift ids are not enforced on chain.** A card gift leaves no account behind, so claiming the same `gift_id` twice is
-  stopped only by the backend (one co-signed transaction per gift). A gift pack's PendingPack (seeds player + gift_id)
-  stops a second claim only while it is pending.
+  the default key, or rotates it; pending gift packs still open (their rent then goes to the player). Its balance
+  limits only what it pays itself (gift-pack rent, receipts): an attacker with the key can pay the fees of
+  `claim_gift_cards` from their own wallet and use up tree leaves cheaply, which the tree funder then pays new trees
+  for. The backend therefore creates at most a few trees a day on its own and alerts beyond that (review 2026-12-07, L-1).
 
 ## Backend rules
 
@@ -104,9 +117,16 @@ residual risks that were accepted, and the rules the backend must follow.
   Never read events from `Program data:` logs. Match `(player, order_id)`, `currency` and `price` to your order. Recompute the cards from
   `seed` if in doubt.
 - **Gifts.** Generate `gift_id` on the server (random 16 bytes, never reused, never from client input). Co-sign a
-  gift claim only for the transaction the server built, once per gift; build a new one only after the previous one
-  can no longer land (its blockhash expired). Pass the gift's expiry as `expires_at`. Read GiftCardsClaimed, and
+  gift claim only for exactly the transaction the server built (byte for byte: the gift authority pays), once per
+  gift; build a new one only after the previous one can no longer land (its blockhash expired and a history lookup
+  does not find it). A failed send is not proof that it did not land. The receipt PDA stops a double claim on chain,
+  but a second attempt still costs the gift authority its fee. Pass the gift's expiry as `expires_at`. Read GiftCardsClaimed, and
   PackMinted of a gift pack (`order_id` = gift_id, price 0), with the same event rules as above. Open gift packs like
   bought ones, with the gift authority (writable) as the only remaining account instead of the payout accounts; a
   PendingPack's `gift` flag says which. Refund a gift pack the same way.
-- **Trees.** Keep a standby tree: create one whenever `standby_tree` is empty (tree funder key).
+- **Trees.** Keep a standby tree: create one whenever `standby_tree` is empty (tree funder key), at most a few per day
+  without the admin.
+- **Redraws.** The approver redraws a pack once; a pack that needs a second redraw is parked for the admin, who signs
+  `redraw_pack`.
+- **Foreign packs.** Open every pending PendingPack of the program, not only the backend's own orders, and alert on one
+  the backend does not know: the approver or gift key is then in use elsewhere.

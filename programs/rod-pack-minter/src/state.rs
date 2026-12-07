@@ -123,6 +123,12 @@ pub struct LustConfig {
     pub bump: u8,
 }
 
+/// Marks a claimed gift id (PDA ["gift", gift_id], no data). Created by both gift claims and never closed, so the same
+/// gift id can be claimed only once, whatever the backend does.
+#[account]
+#[derive(InitSpace)]
+pub struct GiftReceipt {}
+
 /// One card expansion (First Crush = 1). PDA ["expansion", id as u16 LE].
 #[account]
 #[derive(InitSpace)]

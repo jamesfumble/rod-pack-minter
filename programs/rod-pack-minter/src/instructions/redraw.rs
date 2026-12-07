@@ -35,6 +35,9 @@ pub fn handle_redraw_pack(ctx: Context<RedrawPack>) -> Result<()> {
     let who = ctx.accounts.caller.key();
     require!(who == ctx.accounts.config.approver || who == ctx.accounts.config.admin, ErrorCode::NotRedrawer);
     let pending = &ctx.accounts.pending_pack;
+    // One automatic redraw (an outage). More would let a leaked approver key re-roll its own packs (best-of-N), so a
+    // further redraw needs the admin.
+    require!(who == ctx.accounts.config.admin || pending.redraws == 0, ErrorCode::ApproverRedrawUsed);
     require!(!pending.sealed, ErrorCode::AlreadySealed);
     match lookup_slot_hash(&ctx.accounts.slot_hashes.to_account_info(), pending.purchase_slot)? {
         SlotLookup::Expired => {}

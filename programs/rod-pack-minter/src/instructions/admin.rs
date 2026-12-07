@@ -31,6 +31,8 @@ pub fn handle_set_paused(ctx: Context<AdminOnly>, paused: bool) -> Result<()> {
 }
 
 pub fn handle_set_approver(ctx: Context<AdminOnly>, approver: Pubkey) -> Result<()> {
+    let c = &ctx.accounts.config;
+    require!(approver != c.admin && (c.gift_authority == Pubkey::default() || approver != c.gift_authority), ErrorCode::KeysNotSeparate);
     ctx.accounts.config.approver = approver;
     Ok(())
 }
@@ -73,6 +75,8 @@ pub fn handle_set_fees(ctx: Context<AdminOnly>, open_fee_lamports: u64, retry_fe
 
 /// First step of an admin change; the new admin must sign `accept_admin`. Pubkey::default() cancels.
 pub fn handle_propose_admin(ctx: Context<AdminOnly>, new_admin: Pubkey) -> Result<()> {
+    let c = &ctx.accounts.config;
+    require!(new_admin != c.approver && (c.gift_authority == Pubkey::default() || new_admin != c.gift_authority), ErrorCode::KeysNotSeparate);
     ctx.accounts.config.pending_admin = new_admin;
     Ok(())
 }
@@ -88,6 +92,8 @@ pub fn handle_accept_admin(ctx: Context<AcceptAdmin>) -> Result<()> {
     let c = &mut ctx.accounts.config;
     require!(c.pending_admin != Pubkey::default(), ErrorCode::NotPendingAdmin);
     require_keys_eq!(c.pending_admin, ctx.accounts.new_admin.key(), ErrorCode::NotPendingAdmin);
+    // The approver or gift authority may have changed since the proposal.
+    require!(c.pending_admin != c.approver && (c.gift_authority == Pubkey::default() || c.pending_admin != c.gift_authority), ErrorCode::KeysNotSeparate);
     c.admin = c.pending_admin;
     c.pending_admin = Pubkey::default();
     Ok(())
@@ -125,6 +131,9 @@ pub struct SetPayment<'info> {
     pub booty_destination: Box<InterfaceAccount<'info, TokenAccount>>,
     #[account(seeds = [VAULT_SEED, booty_mint.key().as_ref()], bump, token::mint = booty_mint, token::authority = config)]
     pub vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    /// CHECK: the LustConfig PDA (address checked); empty while $LUST is not set up.
+    #[account(seeds = [LUST_SEED], bump)]
+    pub lust_config: UncheckedAccount<'info>,
 }
 
 pub fn handle_set_payment(ctx: Context<SetPayment>) -> Result<()> {
@@ -132,6 +141,11 @@ pub fn handle_set_payment(ctx: Context<SetPayment>) -> Result<()> {
     require_keys_neq!(ctx.accounts.booty_destination.key(), ctx.accounts.vault.key(), ErrorCode::VaultNotAllowed);
     require_keys_eq!(ctx.accounts.booty_destination.mint, ctx.accounts.booty_mint.key(), ErrorCode::WrongPaymentAccount);
     require_plain_mint(&ctx.accounts.booty_mint.to_account_info())?;
+    let lust = ctx.accounts.lust_config.to_account_info();
+    if lust.owner == ctx.program_id && !lust.data_is_empty() {
+        let l = LustConfig::try_deserialize(&mut &lust.try_borrow_data()?[..])?;
+        require_keys_neq!(l.mint, ctx.accounts.booty_mint.key(), ErrorCode::SameMint);
+    }
     let c = &mut ctx.accounts.config;
     c.booty_mint = ctx.accounts.booty_mint.key();
     c.booty_destination = ctx.accounts.booty_destination.key();

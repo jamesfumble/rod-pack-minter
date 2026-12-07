@@ -247,7 +247,7 @@ const commands = {
         }
         cfg = c.decodeConfig((await conn.getAccountInfo(c.configPda())).data);
         if (!cfg.vault.equals(vault)) {
-            const i = c.ix('set_payment', {}, { admin: k.admin.publicKey, config: c.configPda(), booty_mint: s.bootyMint, booty_destination: s.bootyDestination, vault });
+            const i = c.ix('set_payment', {}, { admin: k.admin.publicKey, config: c.configPda(), booty_mint: s.bootyMint, booty_destination: s.bootyDestination, vault, lust_config: c.lustConfigPda() });
             console.log('set_payment', explorer(await send([i], k.admin)));
         }
         save({ vault: vault.toBase58() });
@@ -573,7 +573,7 @@ const commands = {
             const i = c.ix('init_vault', {}, { admin: k.admin.publicKey, config: c.configPda(), booty_mint: mint, vault, token_program: TOKEN_PROGRAM_ID, system_program: SystemProgram.programId });
             console.log('init_vault ' + mint, explorer(await send([i], k.admin)));
         }
-        const pay = c.ix('set_payment', {}, { admin: k.admin.publicKey, config: c.configPda(), booty_mint: bootyMint, booty_destination: shop, vault: c.vaultPda(bootyMint) });
+        const pay = c.ix('set_payment', {}, { admin: k.admin.publicKey, config: c.configPda(), booty_mint: bootyMint, booty_destination: shop, vault: c.vaultPda(bootyMint), lust_config: c.lustConfigPda() });
         console.log('set_payment', explorer(await send([pay], k.admin)));
         const lust = c.ix('set_lust_payment', { split_bps: LUST_SPLIT }, { admin: k.admin.publicKey, config: c.configPda(), lust_config: c.lustConfigPda(),
             lust_mint: lustMint, vault: c.vaultPda(lustMint), team: dests[0], giveaway: dests[1], stake: dests[2], absorption: dests[3], system_program: SystemProgram.programId });

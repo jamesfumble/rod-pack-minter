@@ -19,6 +19,10 @@ use solana_signer::Signer;
 // Test cards: ids 0-21 Common, 22-43 Rare, 44-65 Epic.
 const COUNTS: [u16; 4] = [22, 22, 22, 0];
 
+fn receipt_pda(gift: &[u8; 16]) -> Pubkey {
+    Pubkey::find_program_address(&[GIFT_SEED, gift.as_ref()], &rod_pack_minter::ID).0
+}
+
 fn gift_id(n: u8) -> [u8; 16] {
     let mut g = [0u8; 16];
     g[..5].copy_from_slice(b"gift-");
@@ -51,7 +55,9 @@ fn gift_cards_ix(env: &Env, gifter: &Pubkey, id: u16, gift: [u8; 16], card_ids: 
             config: config_pda(),
             expansion: expansion_pda(id),
             card_table: cards_pda(id),
+            gift_receipt: receipt_pda(&gift),
             mint: env.mint_accounts(&tree),
+            system_program: system_program::ID,
             event_authority: event_authority_pda(),
             program: rod_pack_minter::ID,
         }
@@ -73,6 +79,7 @@ fn gift_pack_ix(env: &Env, gifter: &Pubkey, id: u16, gift: [u8; 16], pack_size: 
             expansion: expansion_pda(id),
             card_table: cards_pda(id),
             pending_pack: pending_pda(&env.player.pubkey(), &gift),
+            gift_receipt: receipt_pda(&gift),
             active_tree_config: active_tc,
             standby_tree_config: standby_tc,
             system_program: system_program::ID,
@@ -167,7 +174,8 @@ fn a_card_gift_mints_the_chosen_cards_and_the_player_pays_nothing() {
     assert_eq!((ev.gift_id, ev.expansion_id, ev.player, ev.tree, ev.first_leaf_index), (gift_id(1), id, player, tree, 0));
     assert_eq!(ev.card_ids, vec![5, 27, 49]);
     assert_eq!(env.svm.get_balance(&player).unwrap(), sol_before, "the player paid nothing");
-    assert_eq!(gifter_before - env.svm.get_balance(&gifter.pubkey()).unwrap(), 10_000, "the gift authority paid the fee");
+    let receipt_rent = env.svm.get_balance(&receipt_pda(&gift_id(1))).unwrap();
+    assert_eq!(gifter_before - env.svm.get_balance(&gifter.pubkey()).unwrap(), 10_000 + receipt_rent, "the gift authority paid the fee and the receipt");
     let c = env.config();
     assert_eq!((c.cards_minted, c.gifts_claimed, c.packs_sold), (3, 1, 0));
     assert_eq!(env.expansion(id).cards_minted, 3);
@@ -273,8 +281,11 @@ fn a_gift_pack_opens_like_a_bought_pack_and_its_rent_returns_to_the_gift_authori
     assert!(env.pending(&gift).is_none());
 
     assert_eq!(env.svm.get_balance(&player).unwrap(), sol_before, "the player paid nothing");
-    assert_eq!(gifter_before - env.svm.get_balance(&gifter.pubkey()).unwrap(), 10_000 + OPEN_FEE, "rent and retry pool came back");
-    assert_eq!(env.svm.get_balance(&opener).unwrap() as i64 - opener_before as i64, OPEN_FEE as i64 - 5_000);
+    let receipt_rent = env.svm.get_balance(&receipt_pda(&gift)).unwrap();
+    assert!(receipt_rent > 0, "the receipt stays");
+    assert_eq!(gifter_before - env.svm.get_balance(&gifter.pubkey()).unwrap(), 10_000 + receipt_rent, "the pack's rent came back; fees and the receipt are the cost");
+    assert_eq!(env.svm.get_balance(&opener).unwrap() as i64 - opener_before as i64, -5_000, "no open fee in a gift pack");
+    assert_eq!((p.open_fee, p.retry_fee, p.retry_pool), (0, 0, 0));
     assert_eq!(token_amount(&env.svm, &env.shop_token), shop_before, "no payout");
     let c = env.config();
     assert_eq!((c.packs_sold, c.cards_minted, c.pending_packs, c.reserved_leaves, c.gifts_claimed), (0, 6, 0, 0, 1));
@@ -345,7 +356,33 @@ fn a_refunded_gift_pack_returns_its_rent_to_the_gift_authority() {
     let before = env.svm.get_balance(&gifter.pubkey()).unwrap();
     send(&mut env.svm, &[ix], &admin, &[]).expect("refund gift pack");
     assert!(env.pending(&gift).is_none());
-    assert_eq!(env.svm.get_balance(&gifter.pubkey()).unwrap() - before, rent - OPEN_FEE, "all but the open fee (to the admin)");
+    assert_eq!(env.svm.get_balance(&gifter.pubkey()).unwrap() - before, rent, "the whole rent (a gift pack has no open fee)");
     let c = env.config();
     assert_eq!((c.pending_packs, c.reserved_leaves), (0, 0));
+}
+
+#[test]
+fn a_gift_id_can_never_be_claimed_twice() {
+    let (mut env, id, tree, gifter) = ready_with_gifts();
+    // A card gift: the second claim of the same id fails on the receipt.
+    let ix = gift_cards_ix(&env, &gifter.pubkey(), id, gift_id(1), vec![1, 2], 0);
+    claim(&mut env, &gifter, ix).expect("first claim");
+    let s = current_slot(&env.svm);
+    warp(&mut env.svm, s + 1);
+    let ix = gift_cards_ix(&env, &gifter.pubkey(), id, gift_id(1), vec![1, 2], 0);
+    assert_err(claim(&mut env, &gifter, ix), "already in use");
+    // The same id cannot be reused for a pack either.
+    let ix = gift_pack_ix(&env, &gifter.pubkey(), id, gift_id(1), 0, true, 0);
+    assert_err(claim(&mut env, &gifter, ix), "already in use");
+    // A pack gift: also not after it was opened and its PendingPack closed.
+    let gift = gift_id(2);
+    let ix = gift_pack_ix(&env, &gifter.pubkey(), id, gift, 0, true, 0);
+    claim(&mut env, &gifter, ix).unwrap();
+    open_gift(&mut env, &gift, id, Some(gifter.pubkey())).unwrap();
+    assert!(env.pending(&gift).is_none());
+    let ix = gift_pack_ix(&env, &gifter.pubkey(), id, gift, 0, true, 0);
+    assert_err(claim(&mut env, &gifter, ix), "already in use");
+    let ix = gift_cards_ix(&env, &gifter.pubkey(), id, gift, vec![1], 0);
+    assert_err(claim(&mut env, &gifter, ix), "already in use");
+    assert_eq!(env.num_minted(&tree), 2 + 6);
 }

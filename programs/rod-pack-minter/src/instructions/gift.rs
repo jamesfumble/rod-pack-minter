@@ -66,6 +66,7 @@ pub fn handle_claim_gift_cards(ctx: Context<ClaimGiftCards>, expansion_id: u16, 
     let payer = ctx.accounts.gift_authority.to_account_info();
     ctx.accounts.mint.mint_cards(config, expansion, &ctx.accounts.card_table, &player, &payer, &card_ids)?;
 
+    ctx.accounts.gift_receipt.claimed_at = Clock::get()?.unix_timestamp;
     let tree = config.active_tree;
     let config = &mut ctx.accounts.config;
     config.cards_minted = config.cards_minted.checked_add(n).ok_or(ErrorCode::Overflow)?;
@@ -176,6 +177,7 @@ pub fn handle_claim_gift_pack(
     p.currency = CURRENCY_BOOTY;
     p.gift = true;
     p._reserved = [0u8; 31];
+    ctx.accounts.gift_receipt.claimed_at = clock.unix_timestamp;
 
     let config = &mut ctx.accounts.config;
     config.pending_packs = config.pending_packs.checked_add(1).ok_or(ErrorCode::Overflow)?;
@@ -211,4 +213,38 @@ pub fn rent_receiver<'a, 'info>(
     require_keys_eq!(to.key(), config.gift_authority, ErrorCode::WrongRentReceiver);
     require!(to.is_writable, ErrorCode::WrongRentReceiver);
     Ok((to.clone(), &remaining[1..]))
+}
+
+/// Returns the rent of old gift receipts (remaining accounts, writable, up to MAX_RECEIPTS_PER_CLOSE) to the caller: the
+/// gift authority, or the admin (for example after gifts were switched off). Each receipt must be at least
+/// GIFT_RECEIPT_CLOSE_DELAY_SECS old. The backend closes only receipts of gifts it has recorded as claimed.
+#[derive(Accounts)]
+pub struct CloseGiftReceipts<'info> {
+    #[account(mut)]
+    pub closer: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+}
+
+pub fn handle_close_gift_receipts<'info>(ctx: Context<'info, CloseGiftReceipts<'info>>) -> Result<()> {
+    let config = &ctx.accounts.config;
+    let closer = ctx.accounts.closer.key();
+    require!(
+        closer == config.admin || (config.gift_authority != Pubkey::default() && closer == config.gift_authority),
+        ErrorCode::Unauthorized
+    );
+    let receipts = ctx.remaining_accounts;
+    require!(!receipts.is_empty() && receipts.len() <= MAX_RECEIPTS_PER_CLOSE, ErrorCode::NotAGiftReceipt);
+    let now = Clock::get()?.unix_timestamp;
+    let to = ctx.accounts.closer.to_account_info();
+    for info in receipts {
+        require!(info.is_writable, ErrorCode::NotAGiftReceipt);
+        // Checks the owner (this program) and the GiftReceipt discriminator; an account closed earlier in the same
+        // transaction belongs to the system program by then and fails here.
+        let receipt: Account<'info, GiftReceipt> = Account::try_from(info).map_err(|_| error!(ErrorCode::NotAGiftReceipt))?;
+        let old_enough = receipt.claimed_at.checked_add(GIFT_RECEIPT_CLOSE_DELAY_SECS).ok_or(ErrorCode::Overflow)? <= now;
+        require!(old_enough, ErrorCode::ReceiptTooNew);
+        receipt.close(to.clone())?;
+    }
+    Ok(())
 }

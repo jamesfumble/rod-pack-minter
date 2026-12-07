@@ -10,6 +10,10 @@ pub const PACK_SEED: &[u8] = b"pack";
 pub const LUST_SEED: &[u8] = b"lust";
 /// GiftReceipt PDA ["gift", gift_id]: makes a gift id single use on chain.
 pub const GIFT_SEED: &[u8] = b"gift";
+/// A gift receipt can be closed (its rent returned) only this long after the claim.
+pub const GIFT_RECEIPT_CLOSE_DELAY_SECS: i64 = 86_400;
+/// Receipts per `close_gift_receipts` transaction (remaining accounts).
+pub const MAX_RECEIPTS_PER_CLOSE: usize = 24;
 
 /// Payment currencies of `buy_pack`.
 pub const CURRENCY_BOOTY: u8 = 0;

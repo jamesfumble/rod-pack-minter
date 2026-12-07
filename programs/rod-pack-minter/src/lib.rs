@@ -133,4 +133,7 @@ pub mod rod_pack_minter {
     pub fn claim_gift_pack(ctx: Context<ClaimGiftPack>, expansion_id: u16, gift_id: [u8; 16], pack_size: u8, guarantee: bool, expires_at: i64) -> Result<()> {
         instructions::gift::handle_claim_gift_pack(ctx, expansion_id, gift_id, pack_size, guarantee, expires_at)
     }
+    pub fn close_gift_receipts<'info>(ctx: Context<'info, CloseGiftReceipts<'info>>) -> Result<()> {
+        instructions::gift::handle_close_gift_receipts(ctx)
+    }
 }

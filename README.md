@@ -39,6 +39,7 @@ Plan and decisions: `ci-cardgame/docs/plans/2026-11-22-first-crush-expansion.md`
 | `set_gift_authority(gift_authority)` | admin | The backend key that co-signs and pays gift claims. Default (`11111111111111111111111111111111`) = gifts off. Never the approver or the admin |
 | `claim_gift_cards(expansion_id, gift_id, card_ids, expires_at)` | player + gift authority | A gift of chosen cards (1-6, repeats allowed) minted to the player. Free for the player. Creates the receipt PDA `["gift", gift_id]`, so a gift id is claimed once |
 | `claim_gift_pack(expansion_id, gift_id, pack_size, guarantee, expires_at)` | player + gift authority | A free PendingPack (order_id = gift_id, price 0) that `open_pack` opens like a bought one. `pack_size` 0 = the expansion's; `guarantee=false` = N random cards (no last-card guarantee). No open fee or retry pool. The gift authority pays the rent and gets it back at opening (pass it as `open_pack`'s remaining account), and pays the gift receipt |
+| `close_gift_receipts()` + receipts as remaining accounts (1-24, writable) | gift authority or admin | Returns the rent of gift receipts at least 24 h old to the caller (`ReceiptTooNew` before). The backend closes only receipts of claimed gifts |
 
 Pause (global or per expansion) stops `buy_pack`, `admin_mint` and gift claims; already paid or claimed packs can still be
 opened. Gift claims ignore the sale period. `expires_at` (unix seconds, 0 = never) is the last second a claim may land.
@@ -55,9 +56,9 @@ anchor build                     # target\deploy\rod_pack_minter.so + target\idl
 cargo test -p rod-pack-minter -- --nocapture
 ```
 
-The tests (56) run in LiteSVM with the real Metaplex programs. Measured: `buy_pack` ~30-46k CU, `open_pack` of 6 cards
+The tests (59) run in LiteSVM with the real Metaplex programs. Measured: `buy_pack` ~30-46k CU, `open_pack` of 6 cards
 ~400-440k CU, 10 cards ~650-770k CU (also with a full 400-card table), `admin_mint` of 3 cards ~200k CU, `claim_gift_cards` of 3 / 6
-cards ~228k / ~403k CU (3 / 6 cards, including the gift receipt), `claim_gift_pack` ~34k CU (callers must set a compute limit). With a lookup table: `buy_pack` 444-476 bytes, `rotate_tree` + `open_pack` 361-377 bytes.
+cards ~228k / ~403k CU (with the gift receipt), `claim_gift_pack` ~34k CU, `close_gift_receipts` ~2.2k CU per receipt (callers must set a compute limit). With a lookup table: `buy_pack` 444-476 bytes, `rotate_tree` + `open_pack` 361-377 bytes.
 
 `idl/rod_pack_minter.json` is the committed copy of the IDL for the backend and admin site; refresh it after changes.
 

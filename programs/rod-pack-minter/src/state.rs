@@ -123,11 +123,15 @@ pub struct LustConfig {
     pub bump: u8,
 }
 
-/// Marks a claimed gift id (PDA ["gift", gift_id], no data). Created by both gift claims and never closed, so the same
-/// gift id can be claimed only once, whatever the backend does.
+/// Marks a claimed gift id (PDA ["gift", gift_id]). Created by both gift claims, so the same gift id cannot be claimed
+/// twice while it exists. `close_gift_receipts` returns its rent once it is GIFT_RECEIPT_CLOSE_DELAY_SECS old: by then
+/// every claim transaction signed for that id has long expired (a blockhash lasts about a minute), and the backend never
+/// signs a claim for an id it has recorded as claimed (docs/security.md).
 #[account]
 #[derive(InitSpace)]
-pub struct GiftReceipt {}
+pub struct GiftReceipt {
+    pub claimed_at: i64,
+}
 
 /// One card expansion (First Crush = 1). PDA ["expansion", id as u16 LE].
 #[account]

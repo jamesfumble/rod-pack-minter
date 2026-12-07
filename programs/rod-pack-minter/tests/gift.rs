@@ -386,3 +386,82 @@ fn a_gift_id_can_never_be_claimed_twice() {
     assert_err(claim(&mut env, &gifter, ix), "already in use");
     assert_eq!(env.num_minted(&tree), 2 + 6);
 }
+
+fn close_receipts_ix(closer: &Pubkey, receipts: &[Pubkey]) -> Instruction {
+    let mut accounts = rod_pack_minter::accounts::CloseGiftReceipts { closer: *closer, config: config_pda() }.to_account_metas(None);
+    accounts.extend(receipts.iter().map(|r| AccountMeta::new(*r, false)));
+    Instruction::new_with_bytes(rod_pack_minter::ID, &rod_pack_minter::instruction::CloseGiftReceipts {}.data(), accounts)
+}
+
+fn close_receipts(env: &mut Env, closer: &Keypair, receipts: &[Pubkey]) -> Result<TransactionMetadata, String> {
+    let s = current_slot(&env.svm);
+    warp(&mut env.svm, s + 1);
+    send(&mut env.svm, &[close_receipts_ix(&closer.pubkey(), receipts)], closer, &[])
+}
+
+#[test]
+fn old_gift_receipts_return_their_rent_to_the_gift_authority() {
+    let (mut env, id, _tree, gifter) = ready_with_gifts();
+    let (cards, pack) = (gift_id(1), gift_id(2));
+    let ix = gift_cards_ix(&env, &gifter.pubkey(), id, cards, vec![1], 0);
+    claim(&mut env, &gifter, ix).unwrap();
+    let ix = gift_pack_ix(&env, &gifter.pubkey(), id, pack, 0, true, 0);
+    claim(&mut env, &gifter, ix).unwrap();
+    open_gift(&mut env, &pack, id, Some(gifter.pubkey())).unwrap();
+    let receipts = [receipt_pda(&cards), receipt_pda(&pack)];
+    let claimed_at = env.now();
+    let rent: u64 = receipts.iter().map(|r| env.svm.get_account(r).unwrap().lamports).sum();
+    assert!(rent > 0 && rent < 2_100_000, "receipt rent {rent}");
+
+    // Not before a day has passed.
+    env.set_time(claimed_at + GIFT_RECEIPT_CLOSE_DELAY_SECS - 1);
+    assert_err(close_receipts(&mut env, &gifter, &receipts), "ReceiptTooNew");
+
+    env.set_time(claimed_at + GIFT_RECEIPT_CLOSE_DELAY_SECS);
+    let before = env.svm.get_balance(&gifter.pubkey()).unwrap();
+    let meta = close_receipts(&mut env, &gifter, &receipts).expect("close");
+    println!("close_gift_receipts of 2: {} CU", meta.compute_units_consumed);
+    let after = env.svm.get_balance(&gifter.pubkey()).unwrap();
+    assert_eq!(after, before + rent - 5_000, "rent back, minus the fee");
+    assert!(receipts.iter().all(|r| env.svm.get_account(r).map_or(true, |a| a.lamports == 0)));
+}
+
+#[test]
+fn only_the_gift_authority_or_admin_closes_receipts_and_only_receipts() {
+    let (mut env, id, _tree, gifter) = ready_with_gifts();
+    let gift = gift_id(1);
+    let ix = gift_cards_ix(&env, &gifter.pubkey(), id, gift, vec![1], 0);
+    claim(&mut env, &gifter, ix).unwrap();
+    env.set_time(env.now() + GIFT_RECEIPT_CLOSE_DELAY_SECS);
+    let receipt = receipt_pda(&gift);
+
+    let player = env.player.insecure_clone();
+    assert_err(close_receipts(&mut env, &player, &[receipt]), "Unauthorized");
+    // Other program accounts are refused, and so is a receipt listed twice.
+    assert_err(close_receipts(&mut env, &gifter, &[expansion_pda(id)]), "NotAGiftReceipt");
+    assert_err(close_receipts(&mut env, &gifter, &[receipt, receipt]), "NotAGiftReceipt");
+    assert_err(close_receipts(&mut env, &gifter, &[]), "NotAGiftReceipt");
+    // A read-only receipt is refused.
+    let mut ix = close_receipts_ix(&gifter.pubkey(), &[receipt]);
+    ix.accounts[2].is_writable = false;
+    assert_err(send(&mut env.svm, &[ix], &gifter, &[]), "NotAGiftReceipt");
+
+    // The admin can close too (for example after gifts were switched off).
+    set_gift_authority(&mut env, &Pubkey::default()).unwrap();
+    assert_err(close_receipts(&mut env, &gifter, &[receipt]), "Unauthorized");
+    let admin = env.admin.insecure_clone();
+    close_receipts(&mut env, &admin, &[receipt]).expect("admin closes");
+}
+
+#[test]
+fn a_closed_receipt_frees_its_gift_id_so_the_backend_must_never_reuse_one() {
+    // This is why the backend closes only receipts of gifts it recorded as claimed, and gives a released gift a new id.
+    let (mut env, id, _tree, gifter) = ready_with_gifts();
+    let gift = gift_id(1);
+    let ix = gift_cards_ix(&env, &gifter.pubkey(), id, gift, vec![1], 0);
+    claim(&mut env, &gifter, ix).unwrap();
+    env.set_time(env.now() + GIFT_RECEIPT_CLOSE_DELAY_SECS);
+    close_receipts(&mut env, &gifter, &[receipt_pda(&gift)]).unwrap();
+    let ix = gift_cards_ix(&env, &gifter.pubkey(), id, gift, vec![1], 0);
+    claim(&mut env, &gifter, ix).expect("the program alone no longer stops it");
+}

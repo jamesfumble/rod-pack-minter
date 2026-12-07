@@ -53,8 +53,12 @@ residual risks that were accepted, and the rules the backend must follow.
 - **Separate keys.** The approver, the gift authority and the admin are always different keys: checked in
   `initialize`, `set_approver`, `set_gift_authority`, `propose_admin` and `accept_admin` (`KeysNotSeparate`). `set_payment`
   refuses the $LUST mint as the $BOOTY mint (`SameMint`).
-- **Gift ids are single use.** Both gift claims create a receipt PDA `["gift", gift_id]` (never closed, ~0.00095 SOL paid
-  by the gift authority), so the same gift id can never be claimed twice, also after a gift pack was opened.
+- **Gift ids are single use.** Both gift claims create a receipt PDA `["gift", gift_id]` (about 0.001 SOL, paid by the
+  gift authority), so the same gift id cannot be claimed twice while it exists, also after a gift pack was opened.
+  `close_gift_receipts` (gift authority or admin) returns that rent, but only for receipts at least 24 h old
+  (`ReceiptTooNew`). By then every claim transaction signed for that id has expired: a blockhash lasts about a minute.
+  The gift authority never signs with a durable nonce. After the close, only the backend stops a reuse of the id
+  (see "Gifts" below).
 - **Gift packs carry no deposit.** A gift pack has no open fee and no retry pool, so whoever opens or seals it first
   gains nothing. The gift authority pays only the PendingPack's rent, returned at opening, and the receipt.
 - **Rotation cannot be front-run into a failure.** `rotate_tree` with no standby tree succeeds without a change, so
@@ -120,7 +124,9 @@ residual risks that were accepted, and the rules the backend must follow.
   gift claim only for exactly the transaction the server built (byte for byte: the gift authority pays), once per
   gift; build a new one only after the previous one can no longer land (its blockhash expired and a history lookup
   does not find it). A failed send is not proof that it did not land. The receipt PDA stops a double claim on chain,
-  but a second attempt still costs the gift authority its fee. Pass the gift's expiry as `expires_at`. Read GiftCardsClaimed, and
+  but a second attempt still costs the gift authority its fee. Close a receipt only when the gift is recorded as
+  claimed (its claim finalized) and the receipt is over a day old, never sign a claim for a claimed gift's id again,
+  and give a released gift a new id. Never use a durable nonce for a gift claim. Pass the gift's expiry as `expires_at`. Read GiftCardsClaimed, and
   PackMinted of a gift pack (`order_id` = gift_id, price 0), with the same event rules as above. Open gift packs like
   bought ones, with the gift authority (writable) as the only remaining account instead of the payout accounts; a
   PendingPack's `gift` flag says which. Refund a gift pack the same way.

@@ -120,4 +120,8 @@ pub enum ErrorCode {
     KeysNotSeparate,
     #[msg("$BOOTY and $LUST must be different mints")]
     SameMint,
+    #[msg("A gift receipt can be closed only a day after the claim")]
+    ReceiptTooNew,
+    #[msg("Not a gift receipt of this program, or not writable")]
+    NotAGiftReceipt,
 }

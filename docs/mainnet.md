@@ -25,7 +25,7 @@ go to `deployments/mainnet.json`.
 | Approver (new) | Co-signs `buy_pack`, pays its own redraws | Backend `MAINNET_PACK_APPROVER_SECRET` | 0.05 |
 | Opener (new) | Sends `open_pack` / `seal_pack` (the player's deposit pays it back) | `MAINNET_PACK_OPENER_SECRET` | 0.1 |
 | Tree funder (new) | Pays each later standby tree (0.245 SOL per 16,384 cards, about 2,700 packs) | `MAINNET_PACK_TREE_FUNDER_SECRET` | 0.5-1 |
-| Gift authority (new) | Co-signs and pays gift claims. Must differ from the approver and the admin | `MAINNET_PACK_GIFT_AUTHORITY_SECRET` | 0.2-0.5 |
+| Gift authority (new) | Co-signs and pays gift claims. Must differ from the approver and the admin | `MAINNET_PACK_GIFT_AUTHORITY_SECRET` | 0.2-0.5, plus about 0.001 per gift claimed in the last day (the receipts' rent, returned after 24 h) and the rent of unopened gift packs (returned at opening). A gift to 1,500 holders needs about 1.5 SOL for a day, then costs only the fees |
 
 All four backend keys are new: none is reused from devnet. Only their public addresses go into
 `deployments/mainnet.params.json`.
@@ -34,7 +34,7 @@ All four backend keys are new: none is reused from devnet. Only their public add
 
 | Item | SOL |
 |---|---|
-| Program data (about 706 KB with the 2026-12-07 review fixes) | 3.59 |
+| Program data (about 716 KB with the 2026-12-07 review fixes and receipt closing) | 3.64 |
 | Config, the $BOOTY and $LUST vaults, LustConfig, the collection authority record, the lookup table | 0.015 |
 | First Crush: expansion + 66-card table | 0.039 |
 | Angels & Demons: expansion + 338-card table | 0.187 |

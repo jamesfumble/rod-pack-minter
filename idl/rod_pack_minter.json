@@ -922,6 +922,45 @@
       ]
     },
     {
+      "name": "close_gift_receipts",
+      "discriminator": [
+        98,
+        194,
+        94,
+        37,
+        210,
+        78,
+        5,
+        219
+      ],
+      "accounts": [
+        {
+          "name": "closer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "create_tree",
       "discriminator": [
         165,
@@ -3341,6 +3380,16 @@
       "code": 6058,
       "name": "SameMint",
       "msg": "$BOOTY and $LUST must be different mints"
+    },
+    {
+      "code": 6059,
+      "name": "ReceiptTooNew",
+      "msg": "A gift receipt can be closed only a day after the claim"
+    },
+    {
+      "code": 6060,
+      "name": "NotAGiftReceipt",
+      "msg": "Not a gift receipt of this program, or not writable"
     }
   ],
   "types": [
@@ -3911,12 +3960,19 @@
     {
       "name": "GiftReceipt",
       "docs": [
-        "Marks a claimed gift id (PDA [\"gift\", gift_id], no data). Created by both gift claims and never closed, so the same",
-        "gift id can be claimed only once, whatever the backend does."
+        "Marks a claimed gift id (PDA [\"gift\", gift_id]). Created by both gift claims, so the same gift id cannot be claimed",
+        "twice while it exists. `close_gift_receipts` returns its rent once it is GIFT_RECEIPT_CLOSE_DELAY_SECS old: by then",
+        "every claim transaction signed for that id has long expired (a blockhash lasts about a minute), and the backend never",
+        "signs a claim for an id it has recorded as claimed (docs/security.md)."
       ],
       "type": {
         "kind": "struct",
-        "fields": []
+        "fields": [
+          {
+            "name": "claimed_at",
+            "type": "i64"
+          }
+        ]
       }
     },
     {

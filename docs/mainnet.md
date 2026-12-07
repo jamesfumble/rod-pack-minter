@@ -177,6 +177,10 @@ Two notes:
 - Surfpool charges more rent than mainnet: a tree costs 0.336 SOL there instead of 0.245.
 - A remote-fetch error from Surfpool needed one retry.
 
+Repeated after the review fixes (commit `748812a`), in a fresh fork: build 706,176 bytes, sha256
+`e9ea4ef2454f481734252ad74ffd550601fb52edcb4d4c2577d6e1901c7858bf`. The same sequence passed, with packs at 401k and
+408k CU. The same Surfpool fetch error needed one retry.
+
 ## Upgrades later
 
 1. `anchor build` from a reviewed commit.

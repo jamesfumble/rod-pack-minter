@@ -76,7 +76,8 @@ pub fn handle_set_fees(ctx: Context<AdminOnly>, open_fee_lamports: u64, retry_fe
 /// First step of an admin change; the new admin must sign `accept_admin`. Pubkey::default() cancels.
 pub fn handle_propose_admin(ctx: Context<AdminOnly>, new_admin: Pubkey) -> Result<()> {
     let c = &ctx.accounts.config;
-    require!(new_admin != c.approver && (c.gift_authority == Pubkey::default() || new_admin != c.gift_authority), ErrorCode::KeysNotSeparate);
+    // Pubkey::default() cancels a proposal.
+    require!(new_admin == Pubkey::default() || (new_admin != c.approver && (c.gift_authority == Pubkey::default() || new_admin != c.gift_authority)), ErrorCode::KeysNotSeparate);
     ctx.accounts.config.pending_admin = new_admin;
     Ok(())
 }

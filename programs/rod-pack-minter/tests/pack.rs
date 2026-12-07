@@ -872,3 +872,56 @@ fn booty_cannot_be_moved_to_the_lust_mint() {
     );
     assert_err(env.run_admin(ix), "SameMint");
 }
+
+#[test]
+fn initialize_refuses_the_admin_as_approver() {
+    let mut env = Env::setup();
+    env.approver = env.admin.insecure_clone();
+    let ix = env.initialize_ix(&env.admin.pubkey(), TREE_DEPTH, TREE_BUFFER, TREE_CANOPY);
+    let admin = env.admin.insecure_clone();
+    assert_err(send(&mut env.svm, &[ix], &admin, &[]), "KeysNotSeparate");
+}
+
+#[test]
+fn accept_admin_rechecks_the_separation_and_a_proposal_can_be_cancelled() {
+    let (mut env, _, _) = Env::ready();
+    let next = Keypair::new();
+    env.svm.airdrop(&next.pubkey(), 1_000_000_000).unwrap();
+    let ix = env.admin_ix(rod_pack_minter::instruction::ProposeAdmin { new_admin: next.pubkey() }.data());
+    env.run_admin(ix).unwrap();
+    // Meanwhile the proposed admin's key is made the gift authority: accepting must now fail.
+    let ix = env.admin_ix(rod_pack_minter::instruction::SetGiftAuthority { gift_authority: next.pubkey() }.data());
+    env.run_admin(ix).unwrap();
+    let accept = Instruction::new_with_bytes(
+        rod_pack_minter::ID,
+        &rod_pack_minter::instruction::AcceptAdmin {}.data(),
+        rod_pack_minter::accounts::AcceptAdmin { new_admin: next.pubkey(), config: config_pda() }.to_account_metas(None),
+    );
+    assert_err(send(&mut env.svm, &[accept], &next, &[]), "KeysNotSeparate");
+    // The proposal can always be cancelled.
+    let ix = env.admin_ix(rod_pack_minter::instruction::ProposeAdmin { new_admin: Pubkey::default() }.data());
+    env.run_admin(ix).expect("cancel the proposal");
+    assert_eq!(env.config().pending_admin, Pubkey::default());
+}
+
+#[test]
+fn set_payment_works_before_lust_is_set_up() {
+    let mut env = Env::setup();
+    let ix = env.initialize_ix(&env.admin.pubkey(), TREE_DEPTH, TREE_BUFFER, TREE_CANOPY);
+    let admin = env.admin.insecure_clone();
+    send(&mut env.svm, &[ix], &admin, &[]).expect("initialize without $LUST");
+    let ix = Instruction::new_with_bytes(
+        rod_pack_minter::ID,
+        &rod_pack_minter::instruction::SetPayment {}.data(),
+        rod_pack_minter::accounts::SetPayment {
+            admin: env.admin.pubkey(),
+            config: config_pda(),
+            booty_mint: env.booty_mint,
+            booty_destination: env.shop_token,
+            vault: vault_pda(&env.booty_mint),
+            lust_config: Pubkey::find_program_address(&[LUST_SEED], &rod_pack_minter::ID).0,
+        }
+        .to_account_metas(None),
+    );
+    env.run_admin(ix).expect("no LustConfig yet: nothing to compare");
+}

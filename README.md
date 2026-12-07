@@ -55,9 +55,9 @@ anchor build                     # target\deploy\rod_pack_minter.so + target\idl
 cargo test -p rod-pack-minter -- --nocapture
 ```
 
-The tests (53) run in LiteSVM with the real Metaplex programs. Measured: `buy_pack` ~30-46k CU, `open_pack` of 6 cards
+The tests (56) run in LiteSVM with the real Metaplex programs. Measured: `buy_pack` ~30-46k CU, `open_pack` of 6 cards
 ~400-440k CU, 10 cards ~650-770k CU (also with a full 400-card table), `admin_mint` of 3 cards ~200k CU, `claim_gift_cards` of 3 / 6
-cards ~197k / ~354k CU, `claim_gift_pack` ~29k CU (callers must set a compute limit). With a lookup table: `buy_pack` 444-476 bytes, `rotate_tree` + `open_pack` 361-377 bytes.
+cards ~228k / ~403k CU (3 / 6 cards, including the gift receipt), `claim_gift_pack` ~34k CU (callers must set a compute limit). With a lookup table: `buy_pack` 444-476 bytes, `rotate_tree` + `open_pack` 361-377 bytes.
 
 `idl/rod_pack_minter.json` is the committed copy of the IDL for the backend and admin site; refresh it after changes.
 

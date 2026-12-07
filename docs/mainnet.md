@@ -181,6 +181,10 @@ Repeated after the review fixes (commit `748812a`), in a fresh fork: build 706,1
 `e9ea4ef2454f481734252ad74ffd550601fb52edcb4d4c2577d6e1901c7858bf`. The same sequence passed, with packs at 401k and
 408k CU. The same Surfpool fetch error needed one retry.
 
+Final build, after the last review fix (`propose_admin` may cancel a proposal; 56 tests): 706,184 bytes, sha256
+`d6f7e954b0335512b1a435d1885aca7716cf838c09014e2503b09631655dbbc5`. The whole sequence passed again in a fresh fork,
+with packs at 406k and 410k CU. **This is the build to deploy**: `deploy` records the sha256, so compare it.
+
 ## Upgrades later
 
 1. `anchor build` from a reviewed commit.

@@ -1,0 +1,41 @@
+{
+  "deployedAt": "2026-12-08T19:02:25.676Z",
+  "deployedCommit": "f6aaa5b4d3423f1df0b7f69431e17584e8f22023",
+  "deployedSha256": "bcf36e191d35b8f28e5d92458c862c99d6e197eb4c99f252adb5e2c378530bfd",
+  "upgradeAuthority": "CiAdmmKS8CWfyViauk5VJt92jFswNTsKgG7Ciqt6H7D7",
+  "network": "mainnet",
+  "programId": "RoD7T8KRzHoTPnbS15uibfKAaqV5bYzcVDW8X9zWmZN",
+  "config": "ERQ8ZiFJLnwcGBTuoR9ESSFWTuDY9dXw5WWVetdoPCSx",
+  "mintAuthority": "DBWpKB4FznUJegj4HYR6Q9BwwE8DSLHtB7gMRNU9gDfB",
+  "bootyMint": "BootyUs9TQRhXmRWCG3ksGxzPPsZCh6d51ubffERHGqH",
+  "bootyDestination": "4VqViY8cK4L1mYDJTY6cBSXJv6ghAKRuCnRduwbdr66V",
+  "vault": "HtoAu5q34gjPXxizQCZ3zAxA6upXGxBcZsVxs5QzFfvM",
+  "lustMint": "LustXxs6F9qQYCzquGFbaguoE6uicEEJz87f6GDt871",
+  "lustVault": "DVfCMof2DLCfPjLYUcwDrpBe7igi6ahWxFQRPKxVyrMq",
+  "lustConfig": "9DvyAEDi3siiN3owrwwr3rg24jjr2qRqQZfdebUS1x9D",
+  "lustDestinations": [
+    "38UsMtkKFuoLQLnnaX1FhVtiwDvNM2uMJEckNpayWArm",
+    "7d5qCkv1FFYK7iqqeaQCERPTeUDTcfWN84cRutXvdkWR",
+    "CM5bAi933SXn6f4CNZeTb8koggX3FfLHbx4m7e9JWFR5",
+    "83P2EbaubVJtNAq8FQVnheQSzeJLv72f6zxBSUFc9fJQ"
+  ],
+  "collectionMint": "CARDZyRf4WTYYPv8WwkeNeFfCa15kYfzvXAQsoFBbrPR",
+  "collectionAuthorityRecord": "7PQVDuRLbNVaEMqUnYhUoifWJGJEtShVtitcgKEKRsse",
+  "expansions": {
+    "first_crush": {
+      "id": 1,
+      "expansion": "FK9BfPbyzo5NzYZQ7qpqJ6j7zxBtayKyXyk7myFuZcSd",
+      "cardTable": "FjHZwedvmt79J2jeZ7Kc1LeXWRpQH2BP5o1Yhq81YGK4"
+    },
+    "angels_demons": {
+      "id": 2,
+      "expansion": "psnKQfvdcneiVasVvi7bcutAbi5HxGW8GQNPoDXMrS6",
+      "cardTable": "Cy8wMFdAhWvTg1hz6KaFeLFt291erxKfgr1KRUyBPVdz"
+    }
+  },
+  "trees": [
+    "4NCjsFETVTq4mtDGQeff28L9bWnAD7HLNyCfbTKT626v",
+    "Ho9qEhynR7KZtKeu7E1AhMobisQmZUfdmU4aadMHgf3D"
+  ],
+  "lookupTable": "5svaVUu5Xkd2unhLuXhSjRzhYrk9YiybX4X7MMhvxbCK"
+}

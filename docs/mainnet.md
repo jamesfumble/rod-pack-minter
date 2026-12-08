@@ -1,6 +1,8 @@
 # Mainnet deployment (runbook)
 
-Nothing is on mainnet yet. This is the plan James agreed on 2026-12-07, and the order to run it in. Every mainnet
+**Steps 0-2 are done (2026-12-08):** build `bcf36e19…` is deployed at `RoD7T8…` (the on-chain hash was checked) and set
+up, paused; the addresses are in `deployments/mainnet.json`. The first deploy try on the public RPC was rate-limited; its
+buffer was closed and the deploy redone through Helius. This is the plan James agreed on 2026-12-07, and the order to run it in. Every mainnet
 transaction is sent by `scripts/mainnet.mjs`. The script shows each transaction and waits for "yes". Public addresses
 go to `deployments/mainnet.json`.
 

@@ -259,8 +259,11 @@ const commands = {
         await confirm(`deploy ${so.length} bytes (sha256 ${sha}, commit ${commit.slice(0, 7)}), upgrade authority ${admin().publicKey.toBase58()}`);
         const adminPath = join(KEYS, 'admin.json');
         // The Solana CLI rejects key paths with spaces, so it runs from the program key's folder with the bare file name.
-        execFileSync(SOLANA, ['program', 'deploy', SO, '--program-id', basename(programKeypairPath), '--upgrade-authority', adminPath, '--keypair', adminPath,
-            '--url', RPC, '--with-compute-unit-price', String(PRIORITY), '--max-sign-attempts', '60', '--use-rpc'], { stdio: ['ignore', 'inherit', 'inherit'], cwd: dirname(programKeypairPath) });
+        // The RPC URL can hold an API key: a failure is reported without the command line.
+        try {
+            execFileSync(SOLANA, ['program', 'deploy', SO, '--program-id', basename(programKeypairPath), '--upgrade-authority', adminPath, '--keypair', adminPath,
+                '--url', RPC, '--with-compute-unit-price', String(PRIORITY), '--max-sign-attempts', '60', '--use-rpc'], { stdio: ['ignore', 'inherit', 'inherit'], cwd: dirname(programKeypairPath) });
+        } catch (e) { fail(`solana program deploy failed (exit ${e.status}); close the buffer it names with: solana program close <buffer> -u m -k admin.json --authority admin.json --bypass-warning`); }
         save({ deployedAt: new Date().toISOString(), deployedCommit: commit, deployedSha256: sha, upgradeAuthority: admin().publicKey.toBase58() });
     },
 
